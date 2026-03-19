@@ -1,0 +1,5 @@
+{"id":"86c1fadf","timestamp":"2026-03-07T11:42:19","kernel":"ielixir","code":"1 + 1 ","outputs":[{"type":"plain","text":"2"}],"status":"ok","duration_ms":35}
+{"id":"44badc76","timestamp":"2026-03-07T11:42:22","kernel":"ielixir","code":"10 + 12 ","outputs":[{"type":"plain","text":"22"}],"status":"ok","duration_ms":5}
+{"id":"b8272141","timestamp":"2026-03-07T11:42:27","kernel":"ielixir","code":"123123 + 1231231313123 ","outputs":[{"type":"plain","text":"1231231436246"}],"status":"ok","duration_ms":6}
+{"id":"0e4fb92d","timestamp":"2026-03-07T11:42:32","kernel":"ielixir","code":"12313123123123 12312312312","outputs":[{"type":"error","ename":"MatchError","evalue":"1","traceback":"** %MatchError{term: {:error, {[line: 1, column: 16], \"syntax error before: \", \"\\\"12312312312\\\"\"}}}"}],"status":"error","duration_ms":14}
+{"id":"6232ee6d","timestamp":"2026-03-07T11:42:42","kernel":"ielixir","code":"123123123123123213123123123123132121232123123 + 1231321313123123121212312312213213123123123","outputs":[{"type":"plain","text":"124354444436246336244335435435345334355246246"}],"status":"ok","duration_ms":6}

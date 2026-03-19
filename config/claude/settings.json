@@ -1,0 +1,9 @@
+{
+  "projectType": "skill-library",
+  "skills": {
+    "autoresearch": "./skills/autoresearch"
+  },
+  "version": "1.0.0",
+  "lastUpdated": "2026-03-19",
+  "description": "Portable Claude Code skill library configuration"
+}

@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CoP — Chain Composer (3 Approaches)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=IBM+Plex+Serif:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  html,body,#root{height:100%;width:100%;overflow:hidden}
+  body{font-family:'IBM Plex Sans',sans-serif;background:#f0ebe3;color:#1a1a1a}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  @keyframes slideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes slideIn{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:translateX(0)}}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  @keyframes nodeAppear{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
+  @keyframes cursorBlink{0%,100%{opacity:1}50%{opacity:0}}
+  @keyframes dropHint{0%,100%{border-color:#c1440e}50%{border-color:#c1440e55}}
+  ::-webkit-scrollbar{width:5px;height:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#ccc;border-radius:3px}
+  button{font-family:inherit;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useCallback,useMemo} = React;
+const mono = "'JetBrains Mono',monospace";
+const serif = "'IBM Plex Serif',serif";
+
+// ═══════════════════════════════════════════════════════════════
+// SHARED DATA — Same chain expressed three ways
+// ═══════════════════════════════════════════════════════════════
+
+const SKILLS = [
+  {id:"sas-parser",v:"1.4",icon:"⚗",color:"#e07b4c",desc:"Parse SAS programs into typed AST"},
+  {id:"jinja2-gen",v:"2.1",icon:"⚙",color:"#d4a04a",desc:"Generate SQL/Python from Jinja2 templates"},
+  {id:"z3-solver",v:"1.0",icon:"✓",color:"#6bd47a",desc:"Formal verification via Z3 SMT solver"},
+  {id:"dbt-parse",v:"1.2",icon:"⛓",color:"#4c8ee0",desc:"Extract lineage from dbt models"},
+  {id:"gap-detect",v:"2.0",icon:"◎",color:"#6bc5d4",desc:"Schema diff and gap analysis"},
+  {id:"ast-compare",v:"1.3",icon:"⟷",color:"#b46bd4",desc:"Compare AST structures for equivalence"},
+  {id:"lineage-map",v:"1.0",icon:"⊞",color:"#888",desc:"Build column-level lineage graph"},
+  {id:"sf-introspect",v:"1.1",icon:"❄",color:"#6bc5d4",desc:"Snowflake schema introspection"},
+];
+
+const PROCESSES = [
+  {id:"parse",label:"Parse Source",icon:"📥",desc:"Extract AST from legacy code"},
+  {id:"transform",label:"Transform",icon:"⚙",desc:"Apply transformation rules"},
+  {id:"generate",label:"Generate Code",icon:"📤",desc:"Produce target code from AST"},
+  {id:"validate",label:"Validate",icon:"✓",desc:"Verify correctness of output"},
+  {id:"review",label:"Review & Learn",icon:"🔍",desc:"Evaluate quality, extract learnings"},
+  {id:"branch",label:"Branch/Retry",icon:"⑂",desc:"Fork chain based on conditions"},
+];
+
+
+// ═══════════════════════════════════════════════════════════════
+// APPROACH 1: HYPERLINKED PROMPTS
+// ═══════════════════════════════════════════════════════════════
+
+const HyperlinkView = () => {
+  const [openFrame, setOpenFrame] = useState(null);
+  const [breadcrumb, setBreadcrumb] = useState(["chain-root"]);
+
+  const prompts = {
+    "chain-root": {
+      title: "SAS → Python Migration Chain",
+      skills: ["sas-parser","jinja2-gen"],
+      body: `Parse the uploaded SAS program using **@sas-parser v1.4** and decompose any macro nesting deeper than 3 levels.
+
+For each top-level DATA step and PROC, generate a typed AST node. Handle %INCLUDE by resolving relative paths against the project root.
+
+**Outputs:**
+→ \`ast.json\` — Full typed AST
+→ \`macros.json\` — Decomposed macro definitions
+
+**Next steps:**
+• If macro depth ≤ 3: proceed to [[generate-pyspark]]
+• If macro depth > 3: first run [[decompose-macros]], then [[generate-pyspark]]
+• Always finish with [[validate-output]]`,
+      links: ["generate-pyspark","decompose-macros","validate-output"],
+    },
+    "generate-pyspark": {
+      title: "Generate PySpark Code",
+      skills: ["jinja2-gen"],
+      body: `Using **@jinja2-gen v2.1**, take the typed AST from the previous step and generate PySpark code.
+
+**Template selection rules:**
+• DATA step → \`pyspark_dataframe.j2\`
+• PROC SQL → \`pyspark_sql.j2\`  
+• PROC MEANS/FREQ → \`pyspark_agg.j2\`
+
+**Inputs:** \`ast.json\` from [[chain-root]]
+**Outputs:** \`output/*.py\` — Generated PySpark modules
+
+**On completion:** proceed to [[validate-output]]`,
+      links: ["chain-root","validate-output"],
+    },
+    "decompose-macros": {
+      title: "Decompose Nested Macros",
+      skills: ["sas-parser"],
+      body: `When macro nesting exceeds 3 levels, flatten by:
+
+1. Extract innermost macro body
+2. Evaluate compile-time constants
+3. Inline resolved values
+4. Re-parse the simplified program
+
+**Inputs:** \`macros.json\` from [[chain-root]]
+**Outputs:** \`macros_flat.json\` — Flattened macro definitions
+
+**Then:** return results to [[chain-root]] for re-parse, then [[generate-pyspark]]`,
+      links: ["chain-root","generate-pyspark"],
+    },
+    "validate-output": {
+      title: "Validate & Verify",
+      skills: ["z3-solver","ast-compare"],
+      body: `Run formal verification on the generated code:
+
+1. **@z3-solver v1.0** — Prove type safety and NULL propagation
+2. **@ast-compare v1.3** — Structural equivalence between source AST and generated code AST
+
+**Scoring criteria:**
+• Type correctness: weight 0.4
+• Semantic equivalence: weight 0.4
+• Code quality: weight 0.2
+
+**Inputs:** \`ast.json\` + \`output/*.py\`
+**Outputs:** \`validation_report.json\` with composite score
+
+**If score ≥ 0.9:** → Done ✓
+**If score < 0.9:** → Extract learnings, generate retry prompt back to [[generate-pyspark]]`,
+      links: ["generate-pyspark"],
+    },
+  };
+
+  const openPrompt = (id) => {
+    setOpenFrame(id);
+    setBreadcrumb(prev => [...prev.filter(x => x !== id), id]);
+  };
+
+  const renderBody = (body, promptId) => {
+    const parts = body.split(/(\[\[[^\]]+\]\]|\*\*[^*]+\*\*|@[a-z0-9-]+ v[\d.]+)/g);
+    return parts.map((part, i) => {
+      const linkMatch = part.match(/^\[\[([^\]]+)\]\]$/);
+      if (linkMatch) {
+        const target = linkMatch[1];
+        const exists = prompts[target];
+        return (
+          <span key={i}
+            onClick={() => exists && openPrompt(target)}
+            style={{
+              color: "#c1440e", fontFamily: mono, fontSize: 12, fontWeight: 600,
+              cursor: exists ? "pointer" : "default",
+              textDecoration: "underline", textDecorationStyle: "dotted",
+              textUnderlineOffset: 3,
+              background: openFrame === target ? "#c1440e22" : "transparent",
+              padding: "1px 3px", borderRadius: 2,
+              transition: "all .15s",
+            }}
+            onMouseEnter={e => { if(exists) e.currentTarget.style.background = "#c1440e22"; }}
+            onMouseLeave={e => { if(openFrame!==target) e.currentTarget.style.background = "transparent"; }}
+          >
+            ↗ {target}
+          </span>
+        );
+      }
+      const boldMatch = part.match(/^\*\*([^*]+)\*\*$/);
+      if (boldMatch) return <strong key={i}>{boldMatch[1]}</strong>;
+      const skillMatch = part.match(/^@([a-z0-9-]+ v[\d.]+)$/);
+      if (skillMatch) {
+        const sk = SKILLS.find(s => skillMatch[1].startsWith(s.id));
+        return (
+          <span key={i} style={{
+            fontFamily: mono, fontSize: 11, background: sk ? sk.color + "20" : "#eee",
+            color: sk ? sk.color : "#888", padding: "1px 5px", borderRadius: 3,
+            border: `1px solid ${sk ? sk.color + "40" : "#ddd"}`, fontWeight: 600,
+          }}>
+            {sk?.icon} {skillMatch[1]}
+          </span>
+        );
+      }
+      return <span key={i}>{part}</span>;
+    });
+  };
+
+  const PromptFrame = ({id, depth = 0}) => {
+    const p = prompts[id];
+    if (!p) return null;
+    const isRoot = depth === 0 && !openFrame;
+    return (
+      <div style={{
+        background: "#fff", border: "1.5px solid #d4cfc7", borderRadius: 6,
+        animation: "slideUp .25s ease", overflow: "hidden",
+        borderLeft: `3px solid ${SKILLS.find(s => s.id === p.skills[0])?.color || "#ccc"}`,
+      }}>
+        {/* Header */}
+        <div style={{
+          padding: "10px 14px", background: "#faf8f4", borderBottom: "1px solid #e8e4dc",
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontFamily: mono, fontSize: 9, color: "#bbb", fontWeight: 600 }}>{id}</span>
+            <span style={{ fontSize: 13, fontWeight: 700, fontFamily: serif }}>{p.title}</span>
+          </div>
+          <div style={{ display: "flex", gap: 4 }}>
+            {p.skills.map(sid => {
+              const sk = SKILLS.find(s => s.id === sid);
+              return sk ? (
+                <span key={sid} style={{
+                  fontSize: 8, fontFamily: mono, padding: "2px 6px", borderRadius: 3,
+                  background: sk.color + "15", color: sk.color, fontWeight: 600,
+                  border: `1px solid ${sk.color}30`,
+                }}>{sk.icon} {sk.id} v{sk.v}</span>
+              ) : null;
+            })}
+          </div>
+        </div>
+        {/* Body */}
+        <div style={{
+          padding: "14px 16px", fontSize: 13, lineHeight: 1.8, color: "#333",
+          fontFamily: "'IBM Plex Sans',sans-serif", whiteSpace: "pre-wrap",
+        }}>
+          {renderBody(p.body, id)}
+        </div>
+        {/* Link bar */}
+        <div style={{
+          padding: "8px 14px", background: "#f5f0e8", borderTop: "1px solid #e8e4dc",
+          display: "flex", gap: 6, flexWrap: "wrap",
+        }}>
+          <span style={{ fontSize: 8, fontFamily: mono, color: "#aaa", fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginRight: 4, lineHeight: "22px" }}>LINKS:</span>
+          {p.links.map(lid => (
+            <button key={lid} onClick={() => openPrompt(lid)} style={{
+              fontSize: 10, fontFamily: mono, padding: "3px 8px", borderRadius: 3,
+              border: openFrame === lid ? "1.5px solid #c1440e" : "1px solid #d4cfc7",
+              background: openFrame === lid ? "#c1440e" : "#fff",
+              color: openFrame === lid ? "#fff" : "#555",
+              fontWeight: 600, transition: "all .12s",
+            }}>↗ {lid}</button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ display: "flex", height: "100%", gap: 0 }}>
+      {/* Main prompt */}
+      <div style={{ flex: 1, padding: 20, overflow: "auto" }}>
+        {/* Breadcrumb */}
+        <div style={{ display: "flex", gap: 4, marginBottom: 12, alignItems: "center", flexWrap: "wrap" }}>
+          {breadcrumb.map((b, i) => (
+            <React.Fragment key={b}>
+              {i > 0 && <span style={{ color: "#ccc", fontSize: 10 }}>→</span>}
+              <button onClick={() => { setOpenFrame(b === "chain-root" ? null : b); }}
+                style={{
+                  fontSize: 10, fontFamily: mono, padding: "2px 8px", borderRadius: 3,
+                  border: "1px solid #d4cfc7", background: (openFrame === b || (!openFrame && b === "chain-root")) ? "#1a1a1a" : "#fff",
+                  color: (openFrame === b || (!openFrame && b === "chain-root")) ? "#f5f0e8" : "#888",
+                  fontWeight: 600,
+                }}>{b}</button>
+            </React.Fragment>
+          ))}
+        </div>
+        <PromptFrame id={openFrame || "chain-root"} />
+      </div>
+
+      {/* Mini-map: all prompts */}
+      <div style={{ flex: "0 0 200px", borderLeft: "1.5px solid #d4cfc7", background: "#faf8f4", padding: 12, overflow: "auto" }}>
+        <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginBottom: 8 }}>
+          Chain Map
+        </div>
+        {Object.entries(prompts).map(([id, p]) => {
+          const active = openFrame === id || (!openFrame && id === "chain-root");
+          const sk = SKILLS.find(s => s.id === p.skills[0]);
+          return (
+            <button key={id} onClick={() => openPrompt(id)} style={{
+              display: "block", width: "100%", textAlign: "left", marginBottom: 6,
+              padding: "8px 10px", borderRadius: 4,
+              border: active ? "1.5px solid #c1440e" : "1px solid #e0dcd4",
+              background: active ? "#c1440e10" : "#fff", cursor: "pointer",
+              transition: "all .12s",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 3 }}>
+                <span style={{ width: 6, height: 6, borderRadius: "50%", background: sk?.color || "#ccc", display: "inline-block" }} />
+                <span style={{ fontFamily: mono, fontSize: 9, fontWeight: 700, color: active ? "#c1440e" : "#555" }}>{id}</span>
+              </div>
+              <div style={{ fontSize: 9, color: "#888", lineHeight: 1.3 }}>{p.title}</div>
+              <div style={{ marginTop: 4, display: "flex", gap: 3 }}>
+                {p.links.map(l => (
+                  <span key={l} style={{ fontSize: 7, fontFamily: mono, color: "#bbb", background: "#f0ebe3", padding: "0 3px", borderRadius: 2 }}>→{l.slice(0, 8)}</span>
+                ))}
+              </div>
+            </button>
+          );
+        })}
+
+        {/* Flow diagram */}
+        <div style={{ marginTop: 16, padding: 10, background: "#fff", borderRadius: 4, border: "1px solid #e0dcd4" }}>
+          <div style={{ fontSize: 7, fontFamily: mono, color: "#bbb", letterSpacing: 1, textTransform: "uppercase", marginBottom: 6 }}>Flow</div>
+          <svg width="170" height="140" style={{ display: "block" }}>
+            {/* Nodes */}
+            {[
+              { id: "chain-root", x: 85, y: 15, c: "#e07b4c" },
+              { id: "decompose-macros", x: 40, y: 55, c: "#e07b4c" },
+              { id: "generate-pyspark", x: 120, y: 70, c: "#d4a04a" },
+              { id: "validate-output", x: 85, y: 115, c: "#6bd47a" },
+            ].map(n => (
+              <g key={n.id} onClick={() => openPrompt(n.id)} style={{ cursor: "pointer" }}>
+                <circle cx={n.x} cy={n.y} r={12} fill={(openFrame === n.id || (!openFrame && n.id === "chain-root")) ? n.c : "#fff"}
+                  stroke={n.c} strokeWidth={1.5} />
+                <text x={n.x} y={n.y + 3} textAnchor="middle" fontSize="6" fontFamily={mono}
+                  fill={(openFrame === n.id || (!openFrame && n.id === "chain-root")) ? "#fff" : n.c} fontWeight="600">
+                  {n.id.slice(0, 3)}
+                </text>
+              </g>
+            ))}
+            {/* Edges */}
+            {[
+              [85, 27, 40, 43], [85, 27, 120, 58], [40, 67, 120, 58],
+              [120, 82, 85, 103], [85, 27, 85, 103],
+            ].map(([x1, y1, x2, y2], i) => (
+              <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#d4cfc7" strokeWidth="1" markerEnd="url(#arrowGray)" />
+            ))}
+            <defs>
+              <marker id="arrowGray" markerWidth="6" markerHeight="4" refX="5" refY="2" orient="auto">
+                <polygon points="0 0, 6 2, 0 4" fill="#d4cfc7" />
+              </marker>
+            </defs>
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// APPROACH 2: GRAPH / REACT FLOW STYLE
+// ═══════════════════════════════════════════════════════════════
+
+const GraphView = () => {
+  const canvasRef = useRef(null);
+  const [nodes, setNodes] = useState([
+    { id: "parse-sas", x: 80, y: 60, type: "parse", label: "Parse SAS", skills: ["sas-parser"], inputs: ["*.sas files"], outputs: ["ast.json", "macros.json"] },
+    { id: "decompose", x: 80, y: 200, type: "transform", label: "Decompose Macros", skills: ["sas-parser"], inputs: ["macros.json"], outputs: ["macros_flat.json"], condition: "depth > 3" },
+    { id: "gen-pyspark", x: 380, y: 130, type: "generate", label: "Generate PySpark", skills: ["jinja2-gen"], inputs: ["ast.json"], outputs: ["output/*.py"] },
+    { id: "validate", x: 380, y: 280, type: "validate", label: "Validate Output", skills: ["z3-solver", "ast-compare"], inputs: ["ast.json", "output/*.py"], outputs: ["report.json"] },
+    { id: "done", x: 620, y: 200, type: "review", label: "Done ✓", skills: [], inputs: ["report.json"], outputs: ["learnings"], condition: "score ≥ 0.9" },
+  ]);
+  const [edges] = useState([
+    { from: "parse-sas", to: "gen-pyspark", label: "depth ≤ 3" },
+    { from: "parse-sas", to: "decompose", label: "depth > 3" },
+    { from: "decompose", to: "gen-pyspark", label: "flattened" },
+    { from: "gen-pyspark", to: "validate", label: "generated" },
+    { from: "validate", to: "done", label: "score ≥ 0.9" },
+    { from: "validate", to: "gen-pyspark", label: "retry < 0.9" },
+  ]);
+  const [dragging, setDragging] = useState(null);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const [selected, setSelected] = useState(null);
+  const [dragSkill, setDragSkill] = useState(null);
+  const [dragProcess, setDragProcess] = useState(null);
+  const [dropHint, setDropHint] = useState(false);
+
+  const processColors = { parse: "#4c8ee0", transform: "#e07b4c", generate: "#d4a04a", validate: "#6bd47a", review: "#888", branch: "#b46bd4" };
+
+  const handleMouseDown = (id, e) => {
+    const node = nodes.find(n => n.id === id);
+    setDragging(id);
+    setDragOffset({ x: e.clientX - node.x, y: e.clientY - node.y });
+    setSelected(id);
+  };
+
+  const handleMouseMove = useCallback((e) => {
+    if (!dragging) return;
+    const canvas = canvasRef.current?.getBoundingClientRect();
+    if (!canvas) return;
+    setNodes(prev => prev.map(n => n.id === dragging ? {
+      ...n,
+      x: Math.max(0, Math.min(e.clientX - dragOffset.x, canvas.width - 160)),
+      y: Math.max(0, Math.min(e.clientY - dragOffset.y - canvas.top, canvas.height - 80)),
+    } : n));
+  }, [dragging, dragOffset]);
+
+  const handleMouseUp = () => setDragging(null);
+
+  useEffect(() => {
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => { window.removeEventListener("mousemove", handleMouseMove); window.removeEventListener("mouseup", handleMouseUp); };
+  }, [handleMouseMove]);
+
+  const handleCanvasDrop = (e) => {
+    e.preventDefault();
+    setDropHint(false);
+    const canvas = canvasRef.current?.getBoundingClientRect();
+    if (!canvas) return;
+    if (dragProcess) {
+      const newId = `${dragProcess.id}-${Date.now().toString(36).slice(-3)}`;
+      setNodes(prev => [...prev, {
+        id: newId, x: e.clientX - canvas.left - 70, y: e.clientY - canvas.top - 35,
+        type: dragProcess.id, label: dragProcess.label, skills: [], inputs: ["input"], outputs: ["output"],
+      }]);
+      setDragProcess(null);
+      setSelected(newId);
+    }
+  };
+
+  const handleSkillDropOnNode = (nodeId, skillId) => {
+    setNodes(prev => prev.map(n => n.id === nodeId
+      ? { ...n, skills: n.skills.includes(skillId) ? n.skills : [...n.skills, skillId] }
+      : n
+    ));
+  };
+
+  const selectedNode = nodes.find(n => n.id === selected);
+
+  return (
+    <div style={{ display: "flex", height: "100%", overflow: "hidden" }}>
+      {/* Left: Process palette */}
+      <div style={{ flex: "0 0 160px", background: "#faf8f4", borderRight: "1.5px solid #d4cfc7", padding: 12, overflow: "auto" }}>
+        <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginBottom: 10 }}>
+          Processes
+        </div>
+        {PROCESSES.map(p => (
+          <div key={p.id}
+            draggable
+            onDragStart={() => setDragProcess(p)}
+            onDragEnd={() => setDragProcess(null)}
+            style={{
+              padding: "8px 10px", marginBottom: 6, background: "#fff",
+              border: `1.5px solid ${processColors[p.id] || "#ddd"}`,
+              borderRadius: 5, cursor: "grab", transition: "all .12s",
+              borderLeft: `4px solid ${processColors[p.id] || "#ddd"}`,
+            }}
+            onMouseEnter={e => e.currentTarget.style.transform = "translateX(3px)"}
+            onMouseLeave={e => e.currentTarget.style.transform = "translateX(0)"}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <span style={{ fontSize: 14 }}>{p.icon}</span>
+              <span style={{ fontFamily: mono, fontSize: 10, fontWeight: 600 }}>{p.label}</span>
+            </div>
+            <div style={{ fontSize: 9, color: "#999", marginTop: 2 }}>{p.desc}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Center: Canvas */}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        <div
+          ref={canvasRef}
+          onDragOver={e => { e.preventDefault(); setDropHint(true); }}
+          onDragLeave={() => setDropHint(false)}
+          onDrop={handleCanvasDrop}
+          style={{
+            flex: 1, position: "relative", overflow: "hidden",
+            background: dropHint ? "#f5f0e8" : "#f0ebe3",
+            backgroundImage: "radial-gradient(circle, #d4cfc7 1px, transparent 1px)",
+            backgroundSize: "20px 20px",
+            transition: "background .2s",
+            border: dropHint ? "2px dashed #c1440e" : "2px solid transparent",
+          }}
+        >
+          {/* SVG Edges */}
+          <svg style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 1 }}>
+            <defs>
+              <marker id="arrowOrange" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                <polygon points="0 0, 8 3, 0 6" fill="#c1440e" />
+              </marker>
+              <marker id="arrowGray2" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                <polygon points="0 0, 8 3, 0 6" fill="#d4cfc7" />
+              </marker>
+            </defs>
+            {edges.map((edge, i) => {
+              const from = nodes.find(n => n.id === edge.from);
+              const to = nodes.find(n => n.id === edge.to);
+              if (!from || !to) return null;
+              const fx = from.x + 70, fy = from.y + 35;
+              const tx = to.x + 70, ty = to.y + 35;
+              const mx = (fx + tx) / 2, my = (fy + ty) / 2;
+              const isRetry = edge.label?.includes("retry");
+              return (
+                <g key={i}>
+                  <line x1={fx} y1={fy} x2={tx} y2={ty}
+                    stroke={isRetry ? "#c1292e50" : "#c1440e60"} strokeWidth={isRetry ? 1 : 1.5}
+                    strokeDasharray={isRetry ? "5,3" : "none"}
+                    markerEnd={isRetry ? "url(#arrowGray2)" : "url(#arrowOrange)"} />
+                  <rect x={mx - 30} y={my - 8} width={60} height={16} rx={3}
+                    fill="#fff" stroke="#e0dcd4" strokeWidth=".5" />
+                  <text x={mx} y={my + 4} textAnchor="middle" fontSize="7"
+                    fontFamily={mono} fill={isRetry ? "#c1292e" : "#888"} fontWeight="600">
+                    {edge.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+
+          {/* Nodes */}
+          {nodes.map(node => {
+            const color = processColors[node.type] || "#888";
+            const isSelected = selected === node.id;
+            return (
+              <div key={node.id}
+                onMouseDown={(e) => handleMouseDown(node.id, e)}
+                onDragOver={e => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault(); e.stopPropagation();
+                  if (dragSkill) { handleSkillDropOnNode(node.id, dragSkill); setDragSkill(null); }
+                }}
+                style={{
+                  position: "absolute", left: node.x, top: node.y,
+                  width: 140, background: "#fff",
+                  border: isSelected ? `2px solid ${color}` : "1.5px solid #d4cfc7",
+                  borderRadius: 6, zIndex: isSelected ? 10 : 2,
+                  boxShadow: isSelected ? `0 4px 16px ${color}30` : "0 1px 4px rgba(0,0,0,.06)",
+                  cursor: dragging === node.id ? "grabbing" : "grab",
+                  animation: "nodeAppear .2s ease",
+                  transition: "box-shadow .15s",
+                  userSelect: "none",
+                }}>
+                {/* Node header */}
+                <div style={{
+                  padding: "6px 8px", background: color + "15", borderBottom: `1px solid ${color}30`,
+                  borderRadius: "5px 5px 0 0", display: "flex", alignItems: "center", gap: 5,
+                }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: color }} />
+                  <span style={{ fontFamily: mono, fontSize: 9, fontWeight: 700, color: "#333" }}>{node.label}</span>
+                </div>
+                {/* IO */}
+                <div style={{ padding: "6px 8px" }}>
+                  <div style={{ marginBottom: 4 }}>
+                    {node.inputs.map((inp, i) => (
+                      <div key={i} style={{ fontSize: 8, fontFamily: mono, color: "#4c8ee0", display: "flex", alignItems: "center", gap: 3, marginBottom: 1 }}>
+                        <span style={{ width: 4, height: 4, borderRadius: "50%", background: "#4c8ee0", display: "inline-block" }} />
+                        {inp}
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    {node.outputs.map((out, i) => (
+                      <div key={i} style={{ fontSize: 8, fontFamily: mono, color: "#2d6a4f", display: "flex", alignItems: "center", gap: 3, marginBottom: 1 }}>
+                        <span style={{ width: 4, height: 4, borderRadius: "50%", background: "#2d6a4f", display: "inline-block" }} />
+                        {out}
+                      </div>
+                    ))}
+                  </div>
+                  {/* Skills on node */}
+                  {node.skills.length > 0 && (
+                    <div style={{ display: "flex", gap: 3, flexWrap: "wrap", marginTop: 4, paddingTop: 4, borderTop: "1px solid #f0ebe3" }}>
+                      {node.skills.map(sid => {
+                        const sk = SKILLS.find(s => s.id === sid);
+                        return sk ? (
+                          <span key={sid} style={{ fontSize: 7, fontFamily: mono, padding: "1px 4px", borderRadius: 2, background: sk.color + "20", color: sk.color, fontWeight: 600 }}>
+                            {sk.icon} {sk.id}
+                          </span>
+                        ) : null;
+                      })}
+                    </div>
+                  )}
+                  {node.condition && (
+                    <div style={{ marginTop: 4, fontSize: 7, fontFamily: mono, color: "#c1440e", fontStyle: "italic" }}>
+                      if: {node.condition}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Bottom: Skills palette */}
+        <div style={{
+          borderTop: "1.5px solid #d4cfc7", background: "#faf8f4", padding: "8px 16px",
+          display: "flex", gap: 8, alignItems: "center", overflow: "auto", flexShrink: 0,
+        }}>
+          <span style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginRight: 4, whiteSpace: "nowrap" }}>SKILLS:</span>
+          {SKILLS.map(sk => (
+            <div key={sk.id}
+              draggable
+              onDragStart={() => setDragSkill(sk.id)}
+              onDragEnd={() => setDragSkill(null)}
+              style={{
+                padding: "5px 10px", background: "#fff", border: `1.5px solid ${sk.color}50`,
+                borderRadius: 4, cursor: "grab", display: "flex", alignItems: "center", gap: 5,
+                whiteSpace: "nowrap", flexShrink: 0, transition: "all .12s",
+              }}
+              onMouseEnter={e => e.currentTarget.style.borderColor = sk.color}
+              onMouseLeave={e => e.currentTarget.style.borderColor = sk.color + "50"}
+            >
+              <span style={{ fontSize: 13 }}>{sk.icon}</span>
+              <span style={{ fontFamily: mono, fontSize: 9, fontWeight: 600 }}>{sk.id}</span>
+              <span style={{ fontFamily: mono, fontSize: 8, color: "#bbb" }}>v{sk.v}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Right: Node inspector */}
+      <div style={{ flex: "0 0 200px", borderLeft: "1.5px solid #d4cfc7", background: "#faf8f4", padding: 12, overflow: "auto" }}>
+        <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginBottom: 10 }}>
+          Inspector
+        </div>
+        {selectedNode ? (
+          <div style={{ animation: "fadeIn .2s ease" }}>
+            <div style={{ fontFamily: mono, fontSize: 12, fontWeight: 700, marginBottom: 8, color: processColors[selectedNode.type] }}>
+              {selectedNode.label}
+            </div>
+            <div style={{ fontSize: 8, fontFamily: mono, color: "#aaa", marginBottom: 10, textTransform: "uppercase", letterSpacing: 1 }}>{selectedNode.type}</div>
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 600, marginBottom: 4 }}>INPUTS</div>
+              {selectedNode.inputs.map((x, i) => <div key={i} style={{ fontSize: 10, fontFamily: mono, color: "#4c8ee0", marginBottom: 2 }}>● {x}</div>)}
+            </div>
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 600, marginBottom: 4 }}>OUTPUTS</div>
+              {selectedNode.outputs.map((x, i) => <div key={i} style={{ fontSize: 10, fontFamily: mono, color: "#2d6a4f", marginBottom: 2 }}>● {x}</div>)}
+            </div>
+            <div>
+              <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 600, marginBottom: 4 }}>SKILLS</div>
+              {selectedNode.skills.length === 0 && <div style={{ fontSize: 9, color: "#bbb", fontStyle: "italic" }}>Drag skills here</div>}
+              {selectedNode.skills.map(sid => {
+                const sk = SKILLS.find(s => s.id === sid);
+                return sk ? (
+                  <div key={sid} style={{ fontSize: 10, fontFamily: mono, color: sk.color, marginBottom: 2 }}>{sk.icon} {sk.id} v{sk.v}</div>
+                ) : null;
+              })}
+            </div>
+          </div>
+        ) : (
+          <div style={{ color: "#bbb", fontSize: 10, fontFamily: mono, textAlign: "center", marginTop: 40 }}>Select a node</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// APPROACH 3: NESTED FUNCTIONS + /COMMANDS
+// ═══════════════════════════════════════════════════════════════
+
+const FunctionView = () => {
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [dropdownFilter, setDropdownFilter] = useState("");
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0 });
+  const [cursorLine, setCursorLine] = useState(null);
+  const editorRef = useRef(null);
+
+  const codeLines = [
+    { type: "comment", text: "# SAS → Python Migration Chain" },
+    { type: "comment", text: "# Sprint 13 · Goal: Validate macro decomposition + Z3 proofs" },
+    { type: "blank", text: "" },
+    { type: "def", text: "chain sas_to_python(input: *.sas) -> report.json:" },
+    { type: "blank", text: "" },
+    { type: "step", indent: 1, text: "ast, macros = parse_sas(input)" },
+    { type: "skill", indent: 1, text: "/skill sas-parser v1.4" },
+    { type: "io", indent: 1, text: "# → ast.json, macros.json" },
+    { type: "blank", text: "" },
+    { type: "cond", indent: 1, text: "if macros.max_depth > 3:" },
+    { type: "step", indent: 2, text: "macros = decompose_macros(macros)" },
+    { type: "skill", indent: 2, text: "/skill sas-parser v1.4" },
+    { type: "io", indent: 2, text: "# → macros_flat.json" },
+    { type: "blank", text: "" },
+    { type: "step", indent: 1, text: "code = generate_pyspark(ast, macros)" },
+    { type: "skill", indent: 1, text: "/skill jinja2-gen v2.1" },
+    { type: "meta", indent: 1, text: "/template pyspark_dataframe.j2  # for DATA steps" },
+    { type: "meta", indent: 1, text: "/template pyspark_sql.j2        # for PROC SQL" },
+    { type: "io", indent: 1, text: "# → output/*.py" },
+    { type: "blank", text: "" },
+    { type: "step", indent: 1, text: "report = validate(ast, code)" },
+    { type: "skill", indent: 1, text: "/skill z3-solver v1.0" },
+    { type: "skill", indent: 1, text: "/skill ast-compare v1.3" },
+    { type: "meta", indent: 1, text: "/criteria type_safety=0.4, semantic_eq=0.4, quality=0.2" },
+    { type: "io", indent: 1, text: "# → validation_report.json" },
+    { type: "blank", text: "" },
+    { type: "cond", indent: 1, text: "if report.score < 0.9:" },
+    { type: "step", indent: 2, text: "learnings = extract_learnings(report)" },
+    { type: "step", indent: 2, text: "code = generate_pyspark(ast, macros, retry=True, ctx=learnings)" },
+    { type: "comment2", indent: 2, text: "# ↑ retry with learnings injected as context" },
+    { type: "blank", text: "" },
+    { type: "ret", indent: 1, text: "return report" },
+    { type: "blank", text: "" },
+    { type: "meta", indent: 0, text: "/max-depth 3" },
+    { type: "meta", indent: 0, text: "/parallel 4" },
+    { type: "meta", indent: 0, text: "/stop-score 0.9" },
+  ];
+
+  const syntaxColor = (line) => {
+    const colors = {
+      comment: "#aaa", comment2: "#aaa",
+      def: "#c1440e", step: "#1a1a1a", skill: "#6bd47a",
+      meta: "#b46bd4", io: "#4c8ee0", cond: "#d4a04a",
+      ret: "#c1440e", blank: "transparent",
+    };
+    return colors[line.type] || "#1a1a1a";
+  };
+
+  const handleLineClick = (i, e) => {
+    setCursorLine(i);
+    const line = codeLines[i];
+    if (line.type === "skill" || line.type === "meta") {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const container = editorRef.current?.getBoundingClientRect();
+      setDropdownPos({ top: rect.bottom - (container?.top || 0), left: rect.left - (container?.left || 0) + (line.indent || 0) * 24 });
+      setShowDropdown(true);
+      setDropdownFilter(line.text.includes("/skill") ? "skill" : "meta");
+    } else {
+      setShowDropdown(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", height: "100%", overflow: "hidden" }}>
+      {/* Editor */}
+      <div ref={editorRef} style={{ flex: 1, overflow: "auto", position: "relative" }}>
+        <div style={{ padding: "16px 0", minHeight: "100%" }}>
+          {codeLines.map((line, i) => {
+            const indent = (line.indent || 0) * 24;
+            const isActive = cursorLine === i;
+            return (
+              <div key={i}
+                onClick={(e) => handleLineClick(i, e)}
+                style={{
+                  display: "flex", alignItems: "center", height: 24,
+                  background: isActive ? "#c1440e08" : i % 2 === 0 ? "#faf8f4" : "transparent",
+                  cursor: "text", transition: "background .1s",
+                  borderLeft: isActive ? "2px solid #c1440e" : "2px solid transparent",
+                }}
+                onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = "#f5f0e8"; }}
+                onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = i % 2 === 0 ? "#faf8f4" : "transparent"; }}
+              >
+                {/* Line number */}
+                <span style={{
+                  width: 40, textAlign: "right", paddingRight: 12,
+                  fontFamily: mono, fontSize: 9, color: isActive ? "#c1440e" : "#ccc",
+                  userSelect: "none", flexShrink: 0,
+                }}>{line.type !== "blank" ? i + 1 : ""}</span>
+
+                {/* Code */}
+                <span style={{
+                  fontFamily: mono, fontSize: 12, color: syntaxColor(line),
+                  paddingLeft: indent, fontWeight: ["def", "cond", "ret"].includes(line.type) ? 700 : 400,
+                  fontStyle: line.type === "comment" || line.type === "comment2" ? "italic" : "normal",
+                  whiteSpace: "pre",
+                }}>
+                  {line.type === "skill" && <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "#6bd47a", marginRight: 6, verticalAlign: "middle" }} />}
+                  {line.type === "meta" && <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: "#b46bd4", marginRight: 6, verticalAlign: "middle" }} />}
+                  {line.text}
+                </span>
+
+                {/* Cursor */}
+                {isActive && line.type !== "blank" && (
+                  <span style={{ display: "inline-block", width: 1.5, height: 14, background: "#c1440e", marginLeft: 2, animation: "cursorBlink 1s step-end infinite" }} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Autocomplete dropdown */}
+        {showDropdown && (
+          <div style={{
+            position: "absolute", top: dropdownPos.top + 2, left: dropdownPos.left + 40,
+            width: 260, background: "#fff", border: "1.5px solid #d4cfc7", borderRadius: 6,
+            boxShadow: "0 8px 24px rgba(0,0,0,.12)", zIndex: 50,
+            animation: "slideUp .15s ease", overflow: "hidden",
+          }}>
+            <div style={{ padding: "6px 10px", borderBottom: "1px solid #f0ebe3" }}>
+              <span style={{ fontFamily: mono, fontSize: 9, color: "#c1440e", fontWeight: 700 }}>
+                {dropdownFilter === "skill" ? "/skill" : "/command"} — available options
+              </span>
+            </div>
+            {(dropdownFilter === "skill" ? SKILLS : [
+              { id: "template", icon: "📄", desc: "Jinja2 template file" },
+              { id: "criteria", icon: "◎", desc: "Scoring weights" },
+              { id: "max-depth", icon: "⟳", desc: "Max chain recursion depth" },
+              { id: "parallel", icon: "⫘", desc: "Max parallel chains" },
+              { id: "stop-score", icon: "■", desc: "Convergence threshold" },
+              { id: "context", icon: "📋", desc: "Inject learnings as context" },
+            ]).map((item, i) => (
+              <div key={item.id}
+                onClick={() => setShowDropdown(false)}
+                style={{
+                  padding: "6px 10px", display: "flex", alignItems: "center", gap: 8,
+                  cursor: "pointer", borderBottom: "1px solid #f8f6f2",
+                  transition: "background .1s",
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = "#f5f0e8"}
+                onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+              >
+                <span style={{ fontSize: 14, width: 20, textAlign: "center" }}>{item.icon}</span>
+                <div>
+                  <div style={{ fontFamily: mono, fontSize: 10, fontWeight: 600, color: "#1a1a1a" }}>
+                    {item.id}{item.v ? ` v${item.v}` : ""}
+                  </div>
+                  <div style={{ fontSize: 9, color: "#999" }}>{item.desc}</div>
+                </div>
+                {item.score && (
+                  <span style={{
+                    marginLeft: "auto", fontFamily: mono, fontSize: 8, padding: "1px 4px",
+                    background: item.score >= .85 ? "#d8f3dc" : "#f3e8d8",
+                    color: item.score >= .85 ? "#2d6a4f" : "#6a4f2d",
+                    borderRadius: 2, fontWeight: 600,
+                  }}>{(item.score * 100).toFixed(0)}%</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Right: Chain visualization */}
+      <div style={{ flex: "0 0 220px", borderLeft: "1.5px solid #d4cfc7", background: "#faf8f4", padding: 12, overflow: "auto" }}>
+        <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginBottom: 10 }}>
+          Chain Structure
+        </div>
+
+        {/* Function tree */}
+        {[
+          { fn: "sas_to_python", depth: 0, color: "#c1440e", skills: 4, steps: 5 },
+          { fn: "parse_sas", depth: 1, color: "#e07b4c", skills: 1, steps: 1 },
+          { fn: "decompose_macros", depth: 2, color: "#e07b4c", skills: 1, steps: 1, cond: "depth > 3" },
+          { fn: "generate_pyspark", depth: 1, color: "#d4a04a", skills: 1, steps: 1 },
+          { fn: "validate", depth: 1, color: "#6bd47a", skills: 2, steps: 1 },
+          { fn: "extract_learnings", depth: 2, color: "#888", skills: 0, steps: 1, cond: "score < 0.9" },
+          { fn: "generate_pyspark", depth: 2, color: "#d4a04a", skills: 1, steps: 1, retry: true },
+        ].map((item, i) => (
+          <div key={i} style={{
+            marginLeft: item.depth * 16, padding: "6px 8px", marginBottom: 4,
+            background: "#fff", border: "1px solid #e0dcd4", borderRadius: 4,
+            borderLeft: `3px solid ${item.color}`,
+            animation: `slideIn ${.15 + i * .05}s ease`,
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <span style={{ fontFamily: mono, fontSize: 10, fontWeight: 600, color: item.color }}>{item.fn}()</span>
+              {item.retry && <span style={{ fontSize: 7, fontFamily: mono, color: "#c1292e", background: "#f3d8d8", padding: "0 3px", borderRadius: 2 }}>retry</span>}
+            </div>
+            {item.cond && <div style={{ fontSize: 8, fontFamily: mono, color: "#d4a04a", marginTop: 2 }}>⤷ if {item.cond}</div>}
+            <div style={{ display: "flex", gap: 8, marginTop: 3 }}>
+              <span style={{ fontSize: 8, fontFamily: mono, color: "#aaa" }}>{item.skills} skills</span>
+              <span style={{ fontSize: 8, fontFamily: mono, color: "#aaa" }}>{item.steps} steps</span>
+            </div>
+          </div>
+        ))}
+
+        {/* Config summary */}
+        <div style={{ marginTop: 16, padding: "10px 12px", background: "#fff", borderRadius: 4, border: "1px solid #e0dcd4" }}>
+          <div style={{ fontSize: 8, fontFamily: mono, color: "#999", fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", marginBottom: 6 }}>Config</div>
+          {[
+            ["Max depth", "3"], ["Parallel", "4"], ["Stop score", "≥ 0.9"],
+            ["Skills used", "4"], ["Total steps", "7"],
+          ].map(([k, v]) => (
+            <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "2px 0" }}>
+              <span style={{ fontSize: 9, color: "#888" }}>{k}</span>
+              <span style={{ fontSize: 9, fontFamily: mono, fontWeight: 600, color: "#1a1a1a" }}>{v}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Run button */}
+        <button style={{
+          width: "100%", marginTop: 16, padding: "12px 0",
+          background: "#c1440e", color: "#fff", border: "none", borderRadius: 5,
+          fontFamily: mono, fontSize: 11, fontWeight: 700, letterSpacing: 1.5,
+          textTransform: "uppercase",
+        }}>
+          ▶ LAUNCH CHAIN
+        </button>
+      </div>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN APP — TAB SWITCHER
+// ═══════════════════════════════════════════════════════════════
+
+const App = () => {
+  const [tab, setTab] = useState("hyperlink");
+
+  const tabs = [
+    { id: "hyperlink", label: "Hyperlinked Prompts", icon: "📝", desc: "Click links to navigate between prompts" },
+    { id: "graph", label: "Flow Graph", icon: "◎", desc: "Drag-drop nodes, edges carry conditions" },
+    { id: "functions", label: "Nested Functions", icon: "ƒ", desc: "/commands with autocomplete" },
+  ];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+      {/* Top bar */}
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "space-between",
+        padding: "8px 16px", borderBottom: "2px solid #1a1a1a", background: "#f0ebe3",
+        flexShrink: 0,
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ width: 24, height: 24, background: "#c1440e", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 12, fontFamily: mono }}>⚡</div>
+            <span style={{ fontFamily: mono, fontWeight: 700, fontSize: 13, letterSpacing: 1 }}>CoP</span>
+            <span style={{ fontFamily: mono, fontSize: 9, color: "#aaa", marginLeft: 4 }}>Chain Composer</span>
+          </div>
+
+          <div style={{ display: "flex", gap: 3, background: "#e8e3db", borderRadius: 4, padding: 3 }}>
+            {tabs.map(t => (
+              <button key={t.id} onClick={() => setTab(t.id)} style={{
+                padding: "6px 14px", borderRadius: 3, border: "none",
+                background: tab === t.id ? "#1a1a1a" : "transparent",
+                color: tab === t.id ? "#f5f0e8" : "#888",
+                fontFamily: mono, fontSize: 10, fontWeight: 600,
+                letterSpacing: .5, display: "flex", alignItems: "center", gap: 5,
+                transition: "all .12s",
+              }}>
+                <span style={{ fontSize: 12 }}>{t.icon}</span>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ fontFamily: mono, fontSize: 9, color: "#aaa" }}>
+          Same chain · 3 approaches · Pick your weapon
+        </div>
+      </div>
+
+      {/* Approach description bar */}
+      <div style={{
+        padding: "6px 16px", background: "#f5f0e8", borderBottom: "1px solid #d4cfc7",
+        display: "flex", alignItems: "center", gap: 8, flexShrink: 0,
+      }}>
+        <span style={{ fontFamily: mono, fontSize: 10, fontWeight: 700, color: "#c1440e" }}>
+          {tabs.find(t => t.id === tab)?.icon}
+        </span>
+        <span style={{ fontSize: 11, color: "#555" }}>
+          {tab === "hyperlink" && "Prompts are documents with [[wikilinks]] to other prompts. Click a link → opens that prompt in-place. Mini-map on the right shows the full chain topology."}
+          {tab === "graph" && "Visual DAG editor. Drag processes from the left palette onto the canvas. Drag skills from the bottom bar onto nodes. Edges carry conditions. Click nodes to inspect."}
+          {tab === "functions" && "Code-like notation: chain = function, steps = lines, skills = /commands with autocomplete dropdown. Right panel shows the call tree. Feels like writing code."}
+        </span>
+      </div>
+
+      {/* View */}
+      <div style={{ flex: 1, overflow: "hidden" }}>
+        {tab === "hyperlink" && <HyperlinkView />}
+        {tab === "graph" && <GraphView />}
+        {tab === "functions" && <FunctionView />}
+      </div>
+
+      {/* Footer */}
+      <div style={{
+        padding: "5px 16px", borderTop: "1px solid #d4cfc7", background: "#e8e3db",
+        display: "flex", justifyContent: "space-between", alignItems: "center",
+        fontFamily: mono, fontSize: 8, color: "#aaa", flexShrink: 0,
+      }}>
+        <span>Chain: SAS → Python Migration · 4 prompts · 4 skills</span>
+        <span>
+          {tab === "hyperlink" && "Tip: Links are [[wiki-style]] — click to open, breadcrumb to navigate back"}
+          {tab === "graph" && "Tip: Drag processes from left → canvas · Drag skills from bottom → nodes · Click edges to see conditions"}
+          {tab === "functions" && "Tip: Click /skill or /command lines to see autocomplete · Right panel = live call tree"}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

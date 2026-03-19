@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CoP — Sprint Board</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  html,body,#root{height:100%;width:100%;overflow:hidden}
+  body{font-family:'IBM Plex Sans','Helvetica Neue',sans-serif;background:#f0ebe3;color:#1a1a1a}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+  @keyframes slideIn{from{transform:translateX(-100%);opacity:0}to{transform:translateX(0);opacity:1}}
+  @keyframes slideDown{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  @keyframes cardAppear{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+  @keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
+  @keyframes glow{0%,100%{box-shadow:0 0 4px rgba(193,68,14,.3)}50%{box-shadow:0 0 12px rgba(193,68,14,.5)}}
+  ::-webkit-scrollbar{width:5px;height:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#ccc;border-radius:3px}
+  button{font-family:inherit;cursor:pointer}
+  button:focus-visible{outline:2px solid #c1440e;outline-offset:-2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useCallback,useRef,useMemo} = React;
+const mono = "'JetBrains Mono',monospace";
+
+// ═══════════════════════════════════════════════════════════════
+// DATA MODEL
+// ═══════════════════════════════════════════════════════════════
+
+const COLUMNS = [
+  {id:"queued",   label:"QUEUED",   color:"#888",    wipLimit:8},
+  {id:"running",  label:"RUNNING",  color:"#c1440e", wipLimit:4},
+  {id:"review",   label:"REVIEW",   color:"#6a4f2d", wipLimit:6},
+  {id:"done",     label:"DONE",     color:"#2d6a4f", wipLimit:null},
+  {id:"failed",   label:"FAILED",   color:"#c1292e", wipLimit:null},
+];
+
+const SWIMLANES = [
+  {id:"sas-py",       label:"SAS → Python",     icon:"⚗", color:"#e07b4c"},
+  {id:"dbt-lineage",  label:"dbt Lineage",       icon:"⛓", color:"#4c8ee0"},
+  {id:"snowflake-gap",label:"Snowflake Gap",      icon:"❄", color:"#6bc5d4"},
+  {id:"z3-validate",  label:"Z3 Validate",        icon:"✓", color:"#6bd47a"},
+  {id:"informatica",  label:"Informatica IDQ",    icon:"◈", color:"#b46bd4"},
+];
+
+const SPRINTS = [
+  {id:13, name:"Sprint 13", goal:"Validate SAS macro decomposition + Z3 correctness proofs", start:"Feb 15",end:"Feb 17",status:"current"},
+  {id:12, name:"Sprint 12", goal:"SAS nesting depth handling + dbt incremental models", start:"Feb 12",end:"Feb 14",status:"completed",score:.91},
+  {id:11, name:"Sprint 11", goal:"Jinja2 template refinement + Snowflake variant handling", start:"Feb 9",end:"Feb 11",status:"completed",score:.87},
+  {id:10, name:"Sprint 10", goal:"Parallel chain stability + Z3 integration", start:"Feb 6",end:"Feb 8",status:"archived",score:.82},
+];
+
+const SKILLS = [
+  {id:"sas-parser-v1.4",name:"sas-parser",version:"1.4",score:.89,trend:"up"},
+  {id:"jinja2-gen-v2.1",name:"jinja2-gen",version:"2.1",score:.91,trend:"up"},
+  {id:"dbt-parse-v1.2",name:"dbt-parse",version:"1.2",score:.88,trend:"up"},
+  {id:"lineage-map-v1.0",name:"lineage-map",version:"1.0",score:.76,trend:"flat"},
+  {id:"sf-introspect-v1.1",name:"sf-introspect",version:"1.1",score:.81,trend:"up"},
+  {id:"gap-detect-v2.0",name:"gap-detect",version:"2.0",score:.79,trend:"flat"},
+  {id:"z3-solver-v1.0",name:"z3-solver",version:"1.0",score:.83,trend:"up"},
+  {id:"ast-compare-v1.3",name:"ast-compare",version:"1.3",score:.86,trend:"up"},
+  {id:"infa-parse-v1.6",name:"infa-parse",version:"1.6",score:.85,trend:"flat"},
+];
+
+const generateCards = () => [
+  {id:"C-131",swimlane:"sas-py",column:"running",title:"Parse nested %DO macros",depth:"2/3",score:.84,skills:["sas-parser-v1.4"],tokens:42000,elapsed:"2m 14s",chain:1},
+  {id:"C-132",swimlane:"sas-py",column:"running",title:"Decompose macro depth > 3",depth:"1/3",score:.72,skills:["sas-parser-v1.4","jinja2-gen-v2.1"],tokens:28000,elapsed:"1m 02s",chain:2},
+  {id:"C-133",swimlane:"sas-py",column:"review",title:"Generate PySpark from flat AST",depth:"3/3",score:.91,skills:["jinja2-gen-v2.1"],tokens:67000,elapsed:"4m 31s",chain:3},
+  {id:"C-134",swimlane:"sas-py",column:"queued",title:"Handle %INCLUDE resolution",depth:"0/2",score:null,skills:["sas-parser-v1.4"],tokens:0,elapsed:"-",chain:4},
+  {id:"C-135",swimlane:"dbt-lineage",column:"done",title:"Incremental model lineage",depth:"2/2",score:.94,skills:["dbt-parse-v1.2","lineage-map-v1.0"],tokens:53000,elapsed:"3m 47s",chain:1},
+  {id:"C-136",swimlane:"dbt-lineage",column:"running",title:"Snapshot model edges",depth:"1/2",score:.78,skills:["dbt-parse-v1.2"],tokens:31000,elapsed:"1m 33s",chain:2},
+  {id:"C-137",swimlane:"dbt-lineage",column:"queued",title:"Cross-project ref resolution",depth:"0/3",score:null,skills:["dbt-parse-v1.2","lineage-map-v1.0"],tokens:0,elapsed:"-",chain:3},
+  {id:"C-138",swimlane:"snowflake-gap",column:"review",title:"Variant column flattening",depth:"2/2",score:.87,skills:["sf-introspect-v1.1","gap-detect-v2.0"],tokens:48000,elapsed:"3m 11s",chain:1},
+  {id:"C-139",swimlane:"snowflake-gap",column:"failed",title:"Dynamic table detection",depth:"1/3",score:.42,skills:["sf-introspect-v1.1"],tokens:72000,elapsed:"5m 02s",chain:2},
+  {id:"C-140",swimlane:"z3-validate",column:"queued",title:"Type coercion proof",depth:"0/2",score:null,skills:["z3-solver-v1.0","ast-compare-v1.3"],tokens:0,elapsed:"-",chain:1},
+  {id:"C-141",swimlane:"z3-validate",column:"queued",title:"NULL propagation verify",depth:"0/2",score:null,skills:["z3-solver-v1.0"],tokens:0,elapsed:"-",chain:2},
+  {id:"C-142",swimlane:"z3-validate",column:"done",title:"Aggregation equivalence",depth:"2/2",score:.96,skills:["z3-solver-v1.0","ast-compare-v1.3"],tokens:41000,elapsed:"2m 55s",chain:3},
+  {id:"C-143",swimlane:"informatica",column:"queued",title:"Complex mapping pre-split",depth:"0/3",score:null,skills:["infa-parse-v1.6"],tokens:0,elapsed:"-",chain:1},
+  {id:"C-144",swimlane:"informatica",column:"done",title:"Router transform extract",depth:"2/2",score:.88,skills:["infa-parse-v1.6"],tokens:38000,elapsed:"2m 29s",chain:2},
+];
+
+const BACKLOG_ITEMS = [
+  {id:"B-01",swimlane:"sas-py",title:"SAS PROC SQL subquery unwinding",skills:["sas-parser-v1.4"]},
+  {id:"B-02",swimlane:"sas-py",title:"Array statement → Python list comprehension",skills:["sas-parser-v1.4","jinja2-gen-v2.1"]},
+  {id:"B-03",swimlane:"dbt-lineage",title:"Macro-generated column tracking",skills:["dbt-parse-v1.2"]},
+  {id:"B-04",swimlane:"snowflake-gap",title:"Time-travel schema diff",skills:["sf-introspect-v1.1","gap-detect-v2.0"]},
+  {id:"B-05",swimlane:"z3-validate",title:"Window function equivalence",skills:["z3-solver-v1.0"]},
+  {id:"B-06",swimlane:"informatica",title:"Joiner + Lookup decompose",skills:["infa-parse-v1.6"]},
+];
+
+const BURNDOWN = {
+  ideal: [14,12.5,11,9.5,8,6.5,5,3.5,2,0],
+  actual: [14,13,12,11,9,8,7,5,null,null],
+  labels:["Day 0","","","","","","","","","Day 9"],
+};
+
+const LEARNINGS = [
+  {text:"SAS macro nesting > 3 needs decomposition before parse",impact:"high",sprint:12},
+  {text:"CRITERIA.md at end of prompt package → +18% adherence",impact:"high",sprint:12},
+  {text:"dbt v1.3 skill beats v1.2 on incremental by 14%",impact:"high",sprint:11},
+  {text:"Parallel limit 6 → OOM on 16GB, cap at 4",impact:"medium",sprint:10},
+  {text:"Z3 catches type coercion errors that unit tests miss",impact:"high",sprint:10},
+];
+
+// ═══════════════════════════════════════════════════════════════
+// MICRO COMPONENTS
+// ═══════════════════════════════════════════════════════════════
+
+const Label = ({children,style:s}) => (
+  <div style={{fontSize:9,fontWeight:700,textTransform:"uppercase",letterSpacing:2,color:"#999",fontFamily:mono,...s}}>{children}</div>
+);
+
+const ScorePill = ({score,size="sm"}) => {
+  if(score==null) return <span style={{fontSize:9,color:"#bbb",fontFamily:mono}}>—</span>;
+  const g=score>=.9, y=score>=.8&&!g, r=!g&&!y;
+  const [fg,bg] = g?["#2d6a4f","#d8f3dc"]:y?["#6a4f2d","#f3e8d8"]:["#6a2d2d","#f3d8d8"];
+  const p = size==="xs"?{fontSize:8,padding:"0 4px"}:size==="sm"?{fontSize:9,padding:"1px 5px"}:{fontSize:11,padding:"2px 7px"};
+  return <span style={{background:bg,color:fg,fontFamily:mono,fontWeight:600,borderRadius:2,...p}}>{(score*100).toFixed(0)}%</span>;
+};
+
+const TrendArrow = ({trend,size=11}) => {
+  const m={up:"↑",down:"↓",flat:"→"};
+  const c={up:"#2d6a4f",down:"#c1292e",flat:"#999"};
+  return <span style={{color:c[trend],fontWeight:700,fontSize:size}}>{m[trend]}</span>;
+};
+
+const WipBadge = ({count,limit}) => {
+  if(!limit) return null;
+  const over = count > limit;
+  const near = count >= limit;
+  return (
+    <span style={{
+      fontSize:8,fontFamily:mono,fontWeight:600,padding:"1px 5px",borderRadius:2,
+      background: over?"#f3d8d8":near?"#f3e8d8":"#e8e4dc",
+      color: over?"#c1292e":near?"#6a4f2d":"#999",
+    }}>{count}/{limit}</span>
+  );
+};
+
+const ProgressBar = ({cards}) => {
+  const total = cards.length || 1;
+  const counts = {};
+  COLUMNS.forEach(c => counts[c.id] = cards.filter(x => x.column===c.id).length);
+  return (
+    <div style={{display:"flex",height:4,borderRadius:2,overflow:"hidden",background:"#e0dcd4",gap:1}}>
+      {COLUMNS.map(col => {
+        const pct = (counts[col.id]/total)*100;
+        return pct > 0 ? (
+          <div key={col.id} style={{width:`${pct}%`,background:col.color,borderRadius:1,transition:"width .4s ease"}}
+            title={`${col.label}: ${counts[col.id]}`} />
+        ) : null;
+      })}
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════
+// BURNDOWN CHART (SVG)
+// ═══════════════════════════════════════════════════════════════
+
+const BurndownChart = ({data,width=220,height=100}) => {
+  const pad = {t:8,r:8,b:20,l:28};
+  const w = width-pad.l-pad.r, h = height-pad.t-pad.b;
+  const mx = Math.max(...data.ideal);
+  const toX = (i) => pad.l + (i/(data.ideal.length-1))*w;
+  const toY = (v) => pad.t + h - (v/mx)*h;
+
+  const idealPts = data.ideal.map((v,i) => `${toX(i)},${toY(v)}`).join(" ");
+  const actualPts = data.actual.filter(v=>v!=null).map((v,i) => `${toX(i)},${toY(v)}`).join(" ");
+  const actualLen = data.actual.filter(v=>v!=null).length;
+
+  return (
+    <svg width={width} height={height} style={{display:"block"}}>
+      {/* Grid lines */}
+      {[0,.25,.5,.75,1].map(f => (
+        <g key={f}>
+          <line x1={pad.l} y1={toY(mx*f)} x2={width-pad.r} y2={toY(mx*f)} stroke="#e0dcd4" strokeWidth=".5" />
+          <text x={pad.l-4} y={toY(mx*f)+3} textAnchor="end" fontSize="7" fill="#bbb" fontFamily={mono}>{Math.round(mx*f)}</text>
+        </g>
+      ))}
+      {/* Ideal line (dashed) */}
+      <polyline points={idealPts} fill="none" stroke="#d4cfc7" strokeWidth="1.5" strokeDasharray="4,3" />
+      {/* Actual line */}
+      <polyline points={actualPts} fill="none" stroke="#c1440e" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      {data.actual.filter(v=>v!=null).map((v,i) => (
+        <circle key={i} cx={toX(i)} cy={toY(v)} r={i===actualLen-1?3:1.5} fill="#c1440e" />
+      ))}
+      {/* Labels */}
+      <text x={pad.l} y={height-4} fontSize="7" fill="#bbb" fontFamily={mono}>Day 0</text>
+      <text x={width-pad.r} y={height-4} textAnchor="end" fontSize="7" fill="#bbb" fontFamily={mono}>Day 9</text>
+      {/* Legend */}
+      <line x1={pad.l} y1={height-3} x2={pad.l+12} y2={height-3} stroke="#d4cfc7" strokeWidth="1.5" strokeDasharray="3,2" />
+      <text x={pad.l+15} y={height-1} fontSize="6" fill="#bbb" fontFamily={mono}>ideal</text>
+      <line x1={pad.l+42} y1={height-3} x2={pad.l+54} y2={height-3} stroke="#c1440e" strokeWidth="1.5" />
+      <text x={pad.l+57} y={height-1} fontSize="6" fill="#bbb" fontFamily={mono}>actual</text>
+    </svg>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════
+// CHAIN CARD
+// ═══════════════════════════════════════════════════════════════
+
+const ChainCard = ({card,cardSize,onDrag,swimlaneColor}) => {
+  const isRunning = card.column === "running";
+  const isFailed = card.column === "failed";
+
+  const sizeStyles = {
+    S: {padding:"6px 8px",titleSize:10,showMeta:false,showSkills:false,showScore:true,minH:40},
+    M: {padding:"8px 10px",titleSize:11,showMeta:true,showSkills:false,showScore:true,minH:56},
+    L: {padding:"10px 12px",titleSize:11,showMeta:true,showSkills:true,showScore:true,minH:80},
+  };
+  const s = sizeStyles[cardSize];
+
+  return (
+    <div
+      draggable
+      onDragStart={(e) => {e.dataTransfer.setData("cardId",card.id); onDrag(card.id);}}
+      style={{
+        background: isFailed ? "#fdf6f5" : "#fff",
+        border: `1px solid ${isFailed ? "#e8c4c0" : "#e0dcd4"}`,
+        borderLeft: `3px solid ${swimlaneColor}`,
+        borderRadius:4,
+        padding:s.padding,
+        cursor:"grab",
+        transition:"all .15s ease",
+        animation:"cardAppear .2s ease",
+        minHeight:s.minH,
+        position:"relative",
+        ...(isRunning ? {animation:"glow 2s infinite"} : {}),
+      }}
+      onMouseEnter={e => e.currentTarget.style.boxShadow="0 2px 8px rgba(0,0,0,.1)"}
+      onMouseLeave={e => e.currentTarget.style.boxShadow=isRunning?"0 0 4px rgba(193,68,14,.3)":"none"}
+    >
+      {/* Running indicator */}
+      {isRunning && (
+        <div style={{position:"absolute",top:4,right:6}}>
+          <span style={{display:"inline-block",width:6,height:6,borderRadius:"50%",background:"#c1440e",animation:"pulse 1.5s infinite"}} />
+        </div>
+      )}
+
+      {/* Card ID + Score */}
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:cardSize==="S"?0:4}}>
+        <span style={{fontSize:8,fontFamily:mono,color:"#bbb",fontWeight:600}}>{card.id}</span>
+        {s.showScore && <ScorePill score={card.score} size="xs" />}
+      </div>
+
+      {/* Title */}
+      <div style={{fontSize:s.titleSize,fontWeight:600,color:"#1a1a1a",lineHeight:1.3,marginBottom:s.showMeta?4:0}}>
+        {card.title}
+      </div>
+
+      {/* Meta row */}
+      {s.showMeta && (
+        <div style={{display:"flex",alignItems:"center",gap:6,marginTop:2}}>
+          <span style={{fontSize:8,fontFamily:mono,color:"#aaa"}}>⟳ {card.depth}</span>
+          <span style={{fontSize:8,fontFamily:mono,color:"#aaa"}}>{card.elapsed}</span>
+          {card.tokens > 0 && <span style={{fontSize:8,fontFamily:mono,color:"#aaa"}}>{(card.tokens/1000).toFixed(0)}K tok</span>}
+        </div>
+      )}
+
+      {/* Skills */}
+      {s.showSkills && card.skills.length > 0 && (
+        <div style={{display:"flex",flexWrap:"wrap",gap:3,marginTop:4}}>
+          {card.skills.map(sid => {
+            const sk = SKILLS.find(x => x.id===sid);
+            return sk ? (
+              <span key={sid} style={{fontSize:7,fontFamily:mono,padding:"1px 4px",background:"#f0ebe3",borderRadius:2,color:"#888"}}>
+                {sk.name} v{sk.version}
+              </span>
+            ) : null;
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════
+// BACKLOG PANEL (YouTrack-style slide-out)
+// ═══════════════════════════════════════════════════════════════
+
+const BacklogPanel = ({open,onClose,onAddToSprint}) => {
+  if(!open) return null;
+  return (
+    <div style={{
+      position:"absolute",left:0,top:0,bottom:0,width:300,background:"#faf8f4",
+      borderRight:"2px solid #1a1a1a",zIndex:50,animation:"slideIn .25s ease",
+      display:"flex",flexDirection:"column",boxShadow:"4px 0 20px rgba(0,0,0,.1)",
+    }}>
+      <div style={{padding:"14px 16px",borderBottom:"1px solid #e0dcd4",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <Label style={{marginBottom:0}}>Backlog · {BACKLOG_ITEMS.length} items</Label>
+        <button onClick={onClose} style={{background:"none",border:"none",fontSize:16,color:"#999",padding:"0 4px"}}>✕</button>
+      </div>
+      <div style={{flex:1,overflow:"auto",padding:12}}>
+        {BACKLOG_ITEMS.map(item => {
+          const sl = SWIMLANES.find(s => s.id===item.swimlane);
+          return (
+            <div key={item.id} style={{
+              background:"#fff",border:"1px solid #e0dcd4",borderLeft:`3px solid ${sl?.color||"#ccc"}`,
+              borderRadius:4,padding:"8px 10px",marginBottom:6,
+              cursor:"pointer",transition:"all .15s ease",
+            }}
+              onMouseEnter={e => e.currentTarget.style.background="#f5f0e8"}
+              onMouseLeave={e => e.currentTarget.style.background="#fff"}
+            >
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:3}}>
+                <span style={{fontSize:8,fontFamily:mono,color:"#bbb"}}>{item.id}</span>
+                <span style={{fontSize:8,fontFamily:mono,color:sl?.color}}>{sl?.icon} {sl?.label}</span>
+              </div>
+              <div style={{fontSize:11,fontWeight:600,color:"#1a1a1a",lineHeight:1.3,marginBottom:6}}>{item.title}</div>
+              <div style={{display:"flex",gap:3,flexWrap:"wrap",marginBottom:6}}>
+                {item.skills.map(sid => {
+                  const sk = SKILLS.find(x => x.id===sid);
+                  return sk ? <span key={sid} style={{fontSize:7,fontFamily:mono,padding:"1px 4px",background:"#f0ebe3",borderRadius:2,color:"#888"}}>{sk.name}</span> : null;
+                })}
+              </div>
+              <button
+                onClick={() => onAddToSprint(item)}
+                style={{
+                  fontSize:9,fontFamily:mono,fontWeight:600,
+                  padding:"3px 8px",borderRadius:3,
+                  background:"#1a1a1a",color:"#f5f0e8",border:"none",
+                  letterSpacing:.5,textTransform:"uppercase",
+                }}
+              >+ Add to Sprint</button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════
+// CHART / LEARNINGS DRAWER (right side)
+// ═══════════════════════════════════════════════════════════════
+
+const ChartDrawer = ({open,onClose,tab,setTab}) => {
+  if(!open) return null;
+  return (
+    <div style={{
+      position:"absolute",right:0,top:0,bottom:0,width:280,background:"#faf8f4",
+      borderLeft:"2px solid #1a1a1a",zIndex:50,animation:"fadeIn .2s ease",
+      display:"flex",flexDirection:"column",boxShadow:"-4px 0 20px rgba(0,0,0,.1)",
+    }}>
+      <div style={{padding:"14px 16px",borderBottom:"1px solid #e0dcd4",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div style={{display:"flex",gap:2,background:"#e8e3db",borderRadius:3,padding:2}}>
+          {["Burndown","Learnings","Skills"].map(t => (
+            <button key={t} onClick={() => setTab(t)} style={{
+              padding:"4px 10px",borderRadius:2,border:"none",fontSize:9,fontFamily:mono,fontWeight:600,
+              background:tab===t?"#1a1a1a":"transparent",color:tab===t?"#f5f0e8":"#888",
+              letterSpacing:.5,textTransform:"uppercase",
+            }}>{t}</button>
+          ))}
+        </div>
+        <button onClick={onClose} style={{background:"none",border:"none",fontSize:16,color:"#999",padding:"0 4px"}}>✕</button>
+      </div>
+      <div style={{flex:1,overflow:"auto",padding:16}}>
+        {tab==="Burndown" && (
+          <div>
+            <Label style={{marginBottom:8}}>Sprint 13 — Chains Remaining</Label>
+            <BurndownChart data={BURNDOWN} width={244} height={120} />
+            <div style={{marginTop:16,padding:"10px 12px",background:"#fff",borderRadius:4,border:"1px solid #e0dcd4"}}>
+              <div style={{fontSize:9,fontFamily:mono,color:"#999",textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>Sprint Stats</div>
+              {[
+                ["Total chains","14"],["Completed","5"],["In flight","3"],["Queued","4"],["Failed","1"],
+                ["Avg score","0.86"],["Token spend","420K"],["Elapsed","23m"],
+              ].map(([k,v]) => (
+                <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"3px 0",borderBottom:"1px solid #f0ebe3"}}>
+                  <span style={{fontSize:10,color:"#777"}}>{k}</span>
+                  <span style={{fontSize:10,fontFamily:mono,fontWeight:600,color:"#1a1a1a"}}>{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {tab==="Learnings" && (
+          <div>
+            <Label style={{marginBottom:8}}>Recent Learnings</Label>
+            {LEARNINGS.map((l,i) => (
+              <div key={i} style={{
+                padding:"8px 10px",marginBottom:6,background:"#fff",borderRadius:4,
+                border:"1px solid #e0dcd4",
+                borderLeft:`3px solid ${l.impact==="high"?"#c1440e":"#d4a04a"}`,
+              }}>
+                <div style={{fontSize:10,color:"#1a1a1a",lineHeight:1.4,fontFamily:mono}}>{l.text}</div>
+                <div style={{fontSize:8,color:"#bbb",fontFamily:mono,marginTop:4}}>Sprint #{l.sprint} · {l.impact}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        {tab==="Skills" && (
+          <div>
+            <Label style={{marginBottom:8}}>Skill Effectiveness</Label>
+            {SKILLS.sort((a,b) => b.score-a.score).map((s,i) => (
+              <div key={s.id} style={{display:"flex",alignItems:"center",gap:6,padding:"5px 8px",background:i%2===0?"#fff":"#faf8f4",borderRadius:3,marginBottom:2}}>
+                <span style={{fontSize:9,fontFamily:mono,color:"#c1440e",fontWeight:700,width:14,textAlign:"right"}}>{i+1}</span>
+                <span style={{flex:1,fontSize:10,fontFamily:mono}}>{s.name} <span style={{color:"#bbb"}}>v{s.version}</span></span>
+                <TrendArrow trend={s.trend} size={9} />
+                <ScorePill score={s.score} size="xs" />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN BOARD
+// ═══════════════════════════════════════════════════════════════
+
+const App = () => {
+  const [cards, setCards] = useState(generateCards);
+  const [selectedSprint, setSelectedSprint] = useState(SPRINTS[0]);
+  const [sprintDropdown, setSprintDropdown] = useState(false);
+  const [cardSize, setCardSize] = useState("M");
+  const [backlogOpen, setBacklogOpen] = useState(false);
+  const [chartOpen, setChartOpen] = useState(false);
+  const [chartTab, setChartTab] = useState("Burndown");
+  const [draggingId, setDraggingId] = useState(null);
+  const [collapsedSwimlanes, setCollapsedSwimlanes] = useState({});
+  const [toast, setToast] = useState(null);
+  const [view, setView] = useState("board"); // board | launch
+
+  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
+
+  const handleDrop = (colId, e) => {
+    e.preventDefault();
+    const cardId = e.dataTransfer.getData("cardId");
+    if(!cardId) return;
+    setCards(prev => prev.map(c => c.id===cardId ? {...c,column:colId} : c));
+    setDraggingId(null);
+    const col = COLUMNS.find(c => c.id===colId);
+    showToast(`${cardId} → ${col.label}`);
+  };
+
+  const toggleSwimlane = (id) => setCollapsedSwimlanes(p => ({...p,[id]:!p[id]}));
+
+  const handleAddToSprint = (item) => {
+    const newCard = {
+      id:`C-${145+Math.floor(Math.random()*100)}`,
+      swimlane:item.swimlane,column:"queued",title:item.title,
+      depth:"0/2",score:null,skills:item.skills,tokens:0,elapsed:"-",chain:0,
+    };
+    setCards(prev => [...prev,newCard]);
+    showToast(`${item.id} added to sprint`);
+  };
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const h = (e) => {
+      if(e.key==="b"||e.key==="B") setBacklogOpen(p => !p);
+      if(e.key==="c"||e.key==="C") { setChartOpen(p => !p); }
+      if(e.key==="1") setCardSize("S");
+      if(e.key==="2") setCardSize("M");
+      if(e.key==="3") setCardSize("L");
+    };
+    window.addEventListener("keydown",h);
+    return () => window.removeEventListener("keydown",h);
+  },[]);
+
+  const currentSprint = SPRINTS[0];
+  const totalTokens = cards.reduce((a,c) => a+c.tokens,0);
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",height:"100vh",overflow:"hidden"}}>
+
+      {/* ═══ TOOLBAR ═══ */}
+      <div style={{
+        display:"flex",alignItems:"center",justifyContent:"space-between",
+        padding:"8px 16px",borderBottom:"2px solid #1a1a1a",background:"#f0ebe3",
+        zIndex:100,flexShrink:0,
+      }}>
+        {/* Left: Logo + Sprint selector */}
+        <div style={{display:"flex",alignItems:"center",gap:16}}>
+          <div style={{display:"flex",alignItems:"center",gap:6}}>
+            <div style={{width:24,height:24,background:"#c1440e",borderRadius:4,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:900,fontSize:12,fontFamily:mono}}>⚡</div>
+            <span style={{fontFamily:mono,fontWeight:700,fontSize:13,letterSpacing:1}}>CoP</span>
+          </div>
+
+          {/* Sprint selector */}
+          <div style={{position:"relative"}}>
+            <button onClick={() => setSprintDropdown(!sprintDropdown)} style={{
+              display:"flex",alignItems:"center",gap:6,padding:"5px 12px",
+              background:"#1a1a1a",color:"#f5f0e8",border:"none",borderRadius:4,
+              fontFamily:mono,fontSize:11,fontWeight:600,
+            }}>
+              <span style={{color:"#c1440e"}}>●</span>
+              {selectedSprint.name}
+              <span style={{fontSize:8,opacity:.5}}>▼</span>
+            </button>
+            {sprintDropdown && (
+              <div style={{
+                position:"absolute",top:"100%",left:0,marginTop:4,width:320,
+                background:"#fff",border:"1.5px solid #1a1a1a",borderRadius:6,
+                boxShadow:"0 8px 24px rgba(0,0,0,.15)",zIndex:200,overflow:"hidden",
+              }}>
+                {SPRINTS.map(sp => (
+                  <button key={sp.id} onClick={() => {setSelectedSprint(sp);setSprintDropdown(false);}}
+                    style={{
+                      display:"block",width:"100%",padding:"10px 14px",border:"none",borderBottom:"1px solid #f0ebe3",
+                      background:sp.id===selectedSprint.id?"#f5f0e8":"#fff",textAlign:"left",
+                      cursor:"pointer",
+                    }}
+                    onMouseEnter={e => e.currentTarget.style.background="#f5f0e8"}
+                    onMouseLeave={e => e.currentTarget.style.background=sp.id===selectedSprint.id?"#f5f0e8":"#fff"}
+                  >
+                    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+                      <span style={{fontFamily:mono,fontSize:12,fontWeight:sp.status==="current"?700:400}}>
+                        {sp.status==="current" && <span style={{color:"#c1440e",marginRight:4}}>●</span>}
+                        {sp.name}
+                      </span>
+                      <span style={{fontSize:9,fontFamily:mono,color:"#aaa"}}>{sp.start} → {sp.end}</span>
+                    </div>
+                    <div style={{fontSize:10,color:"#888",marginTop:3,lineHeight:1.3}}>{sp.goal}</div>
+                    {sp.score && <div style={{marginTop:4}}><ScorePill score={sp.score} size="xs" /></div>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Backlog toggle */}
+          <button onClick={() => setBacklogOpen(!backlogOpen)} style={{
+            padding:"5px 10px",border:backlogOpen?"1.5px solid #c1440e":"1px solid #d4cfc7",borderRadius:4,
+            background:backlogOpen?"#c1440e":"transparent",color:backlogOpen?"#fff":"#888",
+            fontFamily:mono,fontSize:9,fontWeight:600,letterSpacing:1,textTransform:"uppercase",
+          }}>
+            <span style={{opacity:.4,marginRight:3}}>B</span>Backlog
+          </button>
+
+          {/* Chart toggle */}
+          <button onClick={() => setChartOpen(!chartOpen)} style={{
+            padding:"5px 10px",border:chartOpen?"1.5px solid #c1440e":"1px solid #d4cfc7",borderRadius:4,
+            background:chartOpen?"#c1440e":"transparent",color:chartOpen?"#fff":"#888",
+            fontFamily:mono,fontSize:9,fontWeight:600,letterSpacing:1,textTransform:"uppercase",
+          }}>
+            <span style={{opacity:.4,marginRight:3}}>C</span>Charts
+          </button>
+        </div>
+
+        {/* Right: Controls */}
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          {/* Progress bar */}
+          <div style={{width:120}}><ProgressBar cards={cards} /></div>
+
+          {/* Card size slider */}
+          <div style={{display:"flex",alignItems:"center",gap:2,background:"#e8e3db",borderRadius:3,padding:2}}>
+            {["S","M","L"].map((sz,i) => (
+              <button key={sz} onClick={() => setCardSize(sz)} style={{
+                padding:"3px 8px",borderRadius:2,border:"none",fontSize:9,fontFamily:mono,fontWeight:600,
+                background:cardSize===sz?"#1a1a1a":"transparent",color:cardSize===sz?"#f5f0e8":"#888",
+              }}>
+                <span style={{opacity:.35,marginRight:2}}>{i+1}</span>{sz}
+              </button>
+            ))}
+          </div>
+
+          {/* Running indicator */}
+          {cards.filter(c=>c.column==="running").length > 0 && (
+            <div style={{display:"flex",alignItems:"center",gap:5,fontFamily:mono,fontSize:9,color:"#c1440e",background:"#1a1a1a",padding:"3px 10px",borderRadius:12}}>
+              <span style={{display:"inline-block",width:5,height:5,borderRadius:"50%",background:"#c1440e",animation:"pulse 1.5s infinite"}} />
+              {cards.filter(c=>c.column==="running").length} running
+            </div>
+          )}
+
+          {/* Token budget */}
+          <div style={{display:"flex",alignItems:"center",gap:5,fontFamily:mono,fontSize:9,color:"#aaa"}}>
+            <span>{(totalTokens/1000).toFixed(0)}K</span>
+            <div style={{width:50,height:3,background:"#e0dcd4",borderRadius:2,overflow:"hidden"}}>
+              <div style={{width:`${Math.min((totalTokens/500000)*100,100)}%`,height:"100%",background:"#c1440e",borderRadius:2,transition:"width .4s ease"}} />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ═══ BOARD AREA ═══ */}
+      <div style={{flex:1,position:"relative",overflow:"hidden"}}>
+        <BacklogPanel open={backlogOpen} onClose={() => setBacklogOpen(false)} onAddToSprint={handleAddToSprint} />
+        <ChartDrawer open={chartOpen} onClose={() => setChartOpen(false)} tab={chartTab} setTab={setChartTab} />
+
+        <div style={{
+          height:"100%",overflow:"auto",
+          marginLeft:backlogOpen?300:0,marginRight:chartOpen?280:0,
+          transition:"margin .25s ease",
+        }}>
+          {/* Column Headers */}
+          <div style={{
+            display:"grid",gridTemplateColumns:"180px repeat(5,1fr)",
+            position:"sticky",top:0,zIndex:40,background:"#f0ebe3",
+            borderBottom:"1px solid #d4cfc7",
+          }}>
+            <div style={{padding:"8px 12px",fontFamily:mono,fontSize:9,color:"#999",letterSpacing:2,fontWeight:700,borderRight:"1px solid #e0dcd4"}}>
+              SWIMLANES
+            </div>
+            {COLUMNS.map(col => {
+              const count = cards.filter(c => c.column===col.id).length;
+              return (
+                <div key={col.id} style={{padding:"8px 10px",borderRight:"1px solid #e0dcd4",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:5}}>
+                    <span style={{width:8,height:8,borderRadius:2,background:col.color,display:"inline-block"}} />
+                    <span style={{fontFamily:mono,fontSize:9,fontWeight:700,letterSpacing:1.5,color:"#555"}}>{col.label}</span>
+                  </div>
+                  <div style={{display:"flex",alignItems:"center",gap:4}}>
+                    <span style={{fontFamily:mono,fontSize:10,fontWeight:700,color:col.color}}>{count}</span>
+                    <WipBadge count={count} limit={col.wipLimit} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Swimlane Rows */}
+          {SWIMLANES.map(sl => {
+            const collapsed = collapsedSwimlanes[sl.id];
+            const slCards = cards.filter(c => c.swimlane===sl.id);
+            const slDone = slCards.filter(c => c.column==="done").length;
+            const slTotal = slCards.length;
+
+            return (
+              <div key={sl.id} style={{borderBottom:"1px solid #e0dcd4"}}>
+                <div style={{display:"grid",gridTemplateColumns:"180px 1fr",minHeight:collapsed?0:"auto"}}>
+                  {/* Swimlane header */}
+                  <div
+                    onClick={() => toggleSwimlane(sl.id)}
+                    style={{
+                      padding:"10px 12px",borderRight:"1px solid #e0dcd4",
+                      cursor:"pointer",display:"flex",flexDirection:"column",justifyContent:"flex-start",
+                      background:"#f5f0e8",position:"sticky",left:0,
+                    }}
+                  >
+                    <div style={{display:"flex",alignItems:"center",gap:6}}>
+                      <span style={{fontSize:9,color:"#aaa",fontFamily:mono,transition:"transform .15s",transform:collapsed?"rotate(-90deg)":"rotate(0)"}}>▼</span>
+                      <span style={{fontSize:15}}>{sl.icon}</span>
+                      <span style={{fontFamily:mono,fontSize:11,fontWeight:700,color:"#1a1a1a"}}>{sl.label}</span>
+                    </div>
+                    <div style={{display:"flex",alignItems:"center",gap:6,marginTop:5,marginLeft:22}}>
+                      <span style={{fontFamily:mono,fontSize:9,color:"#aaa"}}>{slDone}/{slTotal}</span>
+                      <div style={{flex:1,height:3,background:"#e0dcd4",borderRadius:2,overflow:"hidden",maxWidth:80}}>
+                        <div style={{width:`${(slDone/Math.max(slTotal,1))*100}%`,height:"100%",background:sl.color,borderRadius:2,transition:"width .4s"}} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card columns */}
+                  {!collapsed && (
+                    <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)"}}>
+                      {COLUMNS.map(col => {
+                        const colCards = cards.filter(c => c.swimlane===sl.id && c.column===col.id);
+                        return (
+                          <div
+                            key={col.id}
+                            onDragOver={e => e.preventDefault()}
+                            onDrop={e => handleDrop(col.id, e)}
+                            style={{
+                              padding:6,borderRight:"1px solid #e0dcd4",minHeight:cardSize==="S"?50:cardSize==="M"?70:90,
+                              background: draggingId ? "#faf8f420" : "transparent",
+                              display:"flex",flexDirection:"column",gap:4,
+                            }}
+                          >
+                            {colCards.map(card => (
+                              <ChainCard key={card.id} card={card} cardSize={cardSize} onDrag={setDraggingId} swimlaneColor={sl.color} />
+                            ))}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {collapsed && <div style={{height:0,overflow:"hidden"}} />}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ═══ FOOTER ═══ */}
+      <div style={{
+        borderTop:"1.5px solid #d4cfc7",padding:"6px 16px",
+        display:"flex",justifyContent:"space-between",alignItems:"center",
+        fontFamily:mono,fontSize:9,color:"#999",background:"#e8e3db",flexShrink:0,
+      }}>
+        <div style={{display:"flex",alignItems:"center",gap:6}}>
+          <span style={{color:"#c1440e",fontWeight:700}}>GOAL:</span>
+          <span style={{color:"#555"}}>{selectedSprint.goal}</span>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <span>Keys: <strong>B</strong> backlog · <strong>C</strong> charts · <strong>1-3</strong> card size</span>
+          <span>Sprint {selectedSprint.id} · {selectedSprint.start}–{selectedSprint.end}</span>
+        </div>
+      </div>
+
+      {/* ═══ TOAST ═══ */}
+      {toast && (
+        <div style={{
+          position:"fixed",bottom:50,left:"50%",transform:"translateX(-50%)",
+          background:"#1a1a1a",color:"#f5f0e8",padding:"8px 20px",borderRadius:4,
+          fontFamily:mono,fontSize:10,fontWeight:600,letterSpacing:.5,
+          boxShadow:"0 6px 20px rgba(0,0,0,.2)",animation:"slideDown .2s ease",zIndex:300,
+          border:"1px solid #333",
+        }}>⚡ {toast}</div>
+      )}
+
+      {/* ═══ Sprint dropdown overlay close ═══ */}
+      {sprintDropdown && <div onClick={() => setSprintDropdown(false)} style={{position:"fixed",inset:0,zIndex:99}} />}
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

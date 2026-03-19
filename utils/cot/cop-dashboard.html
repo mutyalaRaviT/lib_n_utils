@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CoP — Chain of Prompts</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg-0: #0A0B0D; --bg-1: #111216; --bg-2: #181A1F; --bg-3: #1F2128;
+    --border: #2A2D35; --border-h: #3A3E48;
+    --text-0: #E8E6E3; --text-1: #B0ADA8; --text-2: #706D68; --text-3: #4A4844;
+    --amber: #E09F3E; --amber-dim: #E09F3E44; --amber-glow: #E09F3E22;
+    --green: #4ADE80; --green-dim: #4ADE8044; --green-bg: #4ADE8012;
+    --red: #F87171; --red-dim: #F8717144; --red-bg: #F8717112;
+    --blue: #60A5FA; --blue-dim: #60A5FA44; --blue-bg: #60A5FA12;
+    --cyan: #22D3EE; --cyan-dim: #22D3EE44;
+    --purple: #C084FC; --purple-dim: #C084FC44;
+    --mono: 'IBM Plex Mono', monospace; --serif: 'Instrument Serif', serif;
+  }
+  body { font-family: var(--mono); background: var(--bg-0); color: var(--text-0); min-height: 100vh; font-size: 13px; line-height: 1.5; }
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::selection { background: var(--amber); color: var(--bg-0); }
+
+  @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: translateY(0) } }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: 0.4 } }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  @keyframes scanline { 0% { top: -4px } 100% { top: 100% } }
+  @keyframes typewriter { from { width: 0 } to { width: 100% } }
+  @keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: 0 } }
+
+  /* ─── LAYOUT ─── */
+  .app { display: grid; grid-template-rows: auto 1fr; height: 100vh; overflow: hidden; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 0 20px; height: 48px; border-bottom: 1px solid var(--border); background: var(--bg-1); position: relative; z-index: 10; }
+  .topbar::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--amber-dim), transparent); }
+
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-mark { font-family: var(--serif); font-size: 22px; color: var(--amber); font-style: italic; letter-spacing: -0.02em; }
+  .logo-sub { font-size: 10px; color: var(--text-2); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; }
+
+  .topbar-right { display: flex; align-items: center; gap: 16px; }
+  .token-meter { display: flex; align-items: center; gap: 8px; }
+  .token-bar-bg { width: 100px; height: 4px; background: var(--bg-3); border-radius: 2px; overflow: hidden; }
+  .token-bar-fill { height: 100%; border-radius: 2px; transition: width 0.6s cubic-bezier(0.4,0,0.2,1); }
+  .token-label { font-size: 11px; color: var(--text-2); }
+  .sprint-badge { padding: 3px 10px; border-radius: 4px; background: var(--amber-dim); color: var(--amber); font-size: 11px; font-weight: 600; border: 1px solid var(--amber-dim); }
+
+  .main { display: grid; grid-template-columns: 280px 1fr 320px; overflow: hidden; }
+
+  /* ─── LEFT SIDEBAR: CHAINS ─── */
+  .sidebar { border-right: 1px solid var(--border); background: var(--bg-1); display: flex; flex-direction: column; overflow: hidden; }
+  .sidebar-header { padding: 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .sidebar-title { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-2); }
+  .new-chain-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-2); color: var(--amber); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; transition: all 0.15s; }
+  .new-chain-btn:hover { border-color: var(--amber); background: var(--amber-glow); }
+
+  .chains-list { flex: 1; overflow-y: auto; padding: 8px; }
+  .chain-item { padding: 12px; border-radius: 8px; cursor: pointer; transition: all 0.15s; margin-bottom: 4px; border: 1px solid transparent; }
+  .chain-item:hover { background: var(--bg-2); }
+  .chain-item.active { background: var(--bg-2); border-color: var(--amber-dim); }
+  .chain-item-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .chain-name { font-size: 12px; font-weight: 600; color: var(--text-0); }
+  .chain-status { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .chain-status.running { background: var(--green); box-shadow: 0 0 8px var(--green-dim); animation: pulse 1.5s infinite; }
+  .chain-status.queued { background: var(--amber); }
+  .chain-status.done { background: var(--text-3); }
+  .chain-status.failed { background: var(--red); }
+  .chain-status.reviewing { background: var(--blue); animation: pulse 2s infinite; }
+  .chain-meta { display: flex; gap: 10px; font-size: 10px; color: var(--text-2); }
+  .chain-meta-item { display: flex; align-items: center; gap: 4px; }
+  .chain-steps-mini { display: flex; gap: 2px; margin-top: 8px; }
+  .chain-step-dot { width: 16px; height: 3px; border-radius: 1px; }
+
+  /* ─── CENTER: EXECUTION VIEW ─── */
+  .center { display: flex; flex-direction: column; overflow: hidden; background: var(--bg-0); }
+  .center-header { padding: 16px 24px; border-bottom: 1px solid var(--border); background: var(--bg-1); }
+  .center-header-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .chain-title { font-family: var(--serif); font-size: 22px; color: var(--text-0); font-style: italic; }
+  .chain-actions { display: flex; gap: 8px; }
+  .action-btn { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-2); color: var(--text-1); font-size: 11px; font-weight: 500; cursor: pointer; font-family: var(--mono); transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+  .action-btn:hover { border-color: var(--border-h); color: var(--text-0); }
+  .action-btn.primary { border-color: var(--green-dim); color: var(--green); }
+  .action-btn.primary:hover { background: var(--green-bg); }
+  .action-btn.danger { border-color: var(--red-dim); color: var(--red); }
+
+  .chain-pipeline { display: flex; align-items: center; gap: 2px; padding: 0 0 4px; overflow-x: auto; }
+  .pipe-step { padding: 5px 12px; border-radius: 5px; font-size: 11px; font-weight: 500; cursor: pointer; white-space: nowrap; border: 1px solid transparent; transition: all 0.15s; }
+  .pipe-step.active { background: var(--bg-3); border-color: var(--amber-dim); color: var(--amber); }
+  .pipe-step.done { color: var(--green); }
+  .pipe-step.running { color: var(--amber); animation: pulse 2s infinite; }
+  .pipe-step.pending { color: var(--text-3); }
+  .pipe-step.failed { color: var(--red); }
+  .pipe-arrow { color: var(--text-3); font-size: 10px; }
+
+  .center-body { flex: 1; overflow-y: auto; padding: 24px; }
+
+  /* Step Detail */
+  .step-detail { animation: slideIn 0.3s ease; }
+  .step-section { margin-bottom: 24px; }
+  .step-section-title { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-2); margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .step-section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* Prompt editor */
+  .prompt-block { background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .prompt-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-3); }
+  .prompt-label { font-size: 10px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.08em; }
+  .prompt-body { padding: 14px; font-size: 13px; line-height: 1.7; color: var(--text-0); white-space: pre-wrap; min-height: 80px; }
+  .prompt-body[contenteditable] { outline: none; }
+  .prompt-body[contenteditable]:focus { box-shadow: inset 0 0 0 1px var(--amber-dim); }
+
+  /* Files/Skills attached */
+  .attachments { display: flex; flex-wrap: wrap; gap: 6px; }
+  .attachment { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; background: var(--bg-2); border: 1px solid var(--border); font-size: 11px; color: var(--text-1); }
+  .attachment-icon { font-size: 12px; }
+  .attachment .remove { color: var(--text-3); cursor: pointer; margin-left: 4px; }
+  .attachment .remove:hover { color: var(--red); }
+  .skill-badge { border-color: var(--purple-dim); }
+  .skill-badge .attachment-icon { color: var(--purple); }
+  .file-badge { border-color: var(--blue-dim); }
+  .file-badge .attachment-icon { color: var(--blue); }
+  .learning-badge { border-color: var(--amber-dim); }
+  .learning-badge .attachment-icon { color: var(--amber); }
+
+  /* Terminal output */
+  .terminal { background: var(--bg-0); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; position: relative; }
+  .terminal::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255,255,255,0.01) 2px, rgba(255,255,255,0.01) 4px); pointer-events: none; z-index: 1; }
+  .terminal-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; background: var(--bg-2); border-bottom: 1px solid var(--border); }
+  .terminal-dots { display: flex; gap: 6px; }
+  .terminal-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .terminal-title { font-size: 10px; color: var(--text-2); }
+  .terminal-body { padding: 14px; font-size: 12px; line-height: 1.8; color: var(--text-1); max-height: 300px; overflow-y: auto; position: relative; z-index: 2; }
+  .t-cmd { color: var(--green); }
+  .t-path { color: var(--blue); }
+  .t-warn { color: var(--amber); }
+  .t-err { color: var(--red); }
+  .t-dim { color: var(--text-3); }
+  .t-cyan { color: var(--cyan); }
+  .t-purple { color: var(--purple); }
+  .cursor-blink { display: inline-block; width: 7px; height: 14px; background: var(--amber); animation: blink 1s step-end infinite; vertical-align: text-bottom; margin-left: 2px; }
+
+  /* Git commits */
+  .commit-list { display: flex; flex-direction: column; gap: 2px; }
+  .commit { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-2); transition: all 0.15s; cursor: pointer; }
+  .commit:hover { border-color: var(--border-h); }
+  .commit-hash { font-size: 11px; font-weight: 600; color: var(--amber); min-width: 60px; }
+  .commit-msg { font-size: 12px; color: var(--text-0); flex: 1; }
+  .commit-meta { font-size: 10px; color: var(--text-3); white-space: nowrap; }
+  .commit-files { font-size: 10px; color: var(--text-2); margin-top: 4px; }
+  .commit-files span { margin-right: 10px; }
+  .commit-files .added { color: var(--green); }
+  .commit-files .removed { color: var(--red); }
+  .commit-files .modified { color: var(--amber); }
+
+  /* ─── RIGHT PANEL: QUALITY & INSIGHTS ─── */
+  .right-panel { border-left: 1px solid var(--border); background: var(--bg-1); display: flex; flex-direction: column; overflow: hidden; }
+  .panel-tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .panel-tab { flex: 1; padding: 12px; text-align: center; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-3); cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.15s; }
+  .panel-tab:hover { color: var(--text-2); }
+  .panel-tab.active { color: var(--amber); border-bottom-color: var(--amber); }
+  .panel-body { flex: 1; overflow-y: auto; padding: 16px; }
+
+  /* Quality card */
+  .quality-card { background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+  .quality-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .quality-title { font-size: 11px; font-weight: 600; color: var(--text-1); }
+  .quality-score { font-size: 20px; font-weight: 700; }
+
+  .score-bar { height: 4px; background: var(--bg-0); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+  .score-fill { height: 100%; border-radius: 2px; transition: width 0.8s cubic-bezier(0.4,0,0.2,1); }
+
+  .skill-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .skill-row:last-child { border: none; }
+  .skill-name { font-size: 11px; color: var(--text-1); }
+  .skill-version { font-size: 10px; color: var(--text-2); padding: 1px 6px; border-radius: 3px; background: var(--bg-0); }
+  .skill-score { font-size: 11px; font-weight: 600; }
+
+  /* Bayesian viz */
+  .bayes-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .bayes-row:last-child { border: none; }
+  .bayes-label { font-size: 11px; color: var(--text-1); min-width: 80px; }
+  .bayes-bar-bg { flex: 1; height: 16px; background: var(--bg-0); border-radius: 3px; overflow: hidden; position: relative; }
+  .bayes-bar { height: 100%; border-radius: 3px; transition: width 1s ease; position: relative; }
+  .bayes-bar::after { content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 2px; background: white; opacity: 0.4; }
+  .bayes-val { font-size: 10px; font-weight: 600; min-width: 36px; text-align: right; }
+
+  /* Markov transitions */
+  .markov-node { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; background: var(--bg-0); border: 1px solid var(--border); }
+  .markov-arrow { color: var(--text-3); font-size: 10px; margin: 0 2px; }
+  .markov-prob { font-size: 9px; color: var(--text-2); }
+  .markov-chain-viz { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; }
+
+  /* Sprint view */
+  .sprint-header-card { background: linear-gradient(135deg, var(--bg-2), var(--bg-3)); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; position: relative; overflow: hidden; }
+  .sprint-header-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--amber), var(--green), var(--blue)); }
+  .sprint-name { font-family: var(--serif); font-size: 18px; font-style: italic; color: var(--text-0); }
+  .sprint-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+  .sprint-stat { text-align: center; }
+  .sprint-stat-val { font-size: 20px; font-weight: 700; }
+  .sprint-stat-label { font-size: 9px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 2px; }
+
+  /* Learnings log */
+  .learning-item { padding: 12px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--border); margin-bottom: 8px; border-left: 3px solid; }
+  .learning-item.positive { border-left-color: var(--green); }
+  .learning-item.negative { border-left-color: var(--red); }
+  .learning-item.neutral { border-left-color: var(--amber); }
+  .learning-text { font-size: 12px; color: var(--text-0); line-height: 1.6; }
+  .learning-meta { font-size: 10px; color: var(--text-3); margin-top: 6px; }
+
+  /* New chain modal */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; z-index: 500; animation: fadeIn 0.15s; }
+  .modal-box { background: var(--bg-1); border: 1px solid var(--border); border-radius: 16px; width: 90%; max-width: 600px; max-height: 80vh; overflow-y: auto; animation: slideIn 0.25s ease; }
+  .modal-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .modal-title { font-family: var(--serif); font-size: 20px; font-style: italic; color: var(--text-0); }
+  .modal-body { padding: 24px; }
+  .modal-footer { padding: 16px 24px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+
+  .form-group { margin-bottom: 20px; }
+  .form-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-2); margin-bottom: 8px; display: block; }
+  .form-input { width: 100%; background: var(--bg-0); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text-0); font-size: 13px; font-family: var(--mono); outline: none; }
+  .form-input:focus { border-color: var(--amber-dim); }
+  .form-textarea { resize: vertical; min-height: 100px; line-height: 1.7; }
+
+  .chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 5px 12px; border-radius: 6px; font-size: 11px; cursor: pointer; border: 1px solid var(--border); background: var(--bg-0); color: var(--text-2); transition: all 0.15s; }
+  .chip:hover { border-color: var(--border-h); color: var(--text-1); }
+  .chip.selected { border-color: var(--amber); color: var(--amber); background: var(--amber-glow); }
+
+  /* Empty state */
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; text-align: center; padding: 40px; }
+  .empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.3; }
+  .empty-title { font-family: var(--serif); font-size: 18px; font-style: italic; color: var(--text-2); margin-bottom: 8px; }
+  .empty-sub { font-size: 12px; color: var(--text-3); max-width: 280px; }
+
+  @media (max-width: 1024px) {
+    .main { grid-template-columns: 1fr; }
+    .sidebar, .right-panel { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+// ── DATA ──
+const SKILLS = [
+  { name: "sas-parser", version: "v3.2.1", score: 0.92 },
+  { name: "sql-transform", version: "v2.1.0", score: 0.87 },
+  { name: "lineage-extract", version: "v1.8.3", score: 0.94 },
+  { name: "dbt-model-gen", version: "v1.2.0", score: 0.78 },
+  { name: "gap-analysis", version: "v2.0.1", score: 0.85 },
+  { name: "snowflake-deploy", version: "v0.9.0", score: 0.71 },
+  { name: "review-audit", version: "v1.5.2", score: 0.90 },
+];
+
+const INITIAL_CHAINS = [
+  {
+    id: 1,
+    name: "SAS→Snowflake ETL Migration",
+    status: "running",
+    sprint: "Sprint 7",
+    steps: [
+      { id: "s1", name: "Parse SAS DI", status: "done", skills: ["sas-parser"], prompt: "Parse the SAS DI Studio job 'ETL_CUSTOMER_LOAD' and extract all data flow transformations, source-to-target mappings, and lookup dependencies. Output as structured JSON AST.", output: "✓ Parsed 47 transformations, 12 lookups, 3 SCD Type 2 handlers\n✓ AST generated: 2,847 nodes\n✓ Dependency graph: 23 source tables → 8 target tables", files: ["etl_customer_load.sas", "sas_metadata.xml"], learnings: ["sas-parser-patterns.md"], permissions: ["read:source-repo", "write:output"], commits: [{ hash: "a3f2c1d", msg: "feat: parse SAS DI job ETL_CUSTOMER_LOAD", files: { added: 3, modified: 0, removed: 0 }, time: "2m ago" }] },
+      { id: "s2", name: "Transform AST", status: "done", skills: ["sql-transform"], prompt: "Transform the SAS AST into Snowflake-compatible SQL using Jinja2 templates. Apply catamorphism pattern for recursive node transformation. Preserve all lineage metadata annotations.", output: "✓ 47/47 transforms converted to Snowflake SQL\n✓ Jinja2 templates generated: 8 files\n✓ Lineage annotations preserved: 156 edges\n⚠ 2 SAS-specific functions need manual review (INTCK, INTNX)", files: ["ast_output.json"], learnings: [], permissions: [], commits: [{ hash: "b7e4a2f", msg: "feat: AST→Snowflake SQL via Jinja2 cata transform", files: { added: 8, modified: 1, removed: 0 }, time: "1m ago" }, { hash: "c1d8f3a", msg: "fix: handle SAS INTCK→DATEDIFF mapping", files: { added: 0, modified: 2, removed: 0 }, time: "45s ago" }] },
+      { id: "s3", name: "Extract Lineage", status: "running", skills: ["lineage-extract"], prompt: "Extract complete data lineage from the generated Snowflake SQL. Map every column from source to target through all intermediate transformations. Validate completeness against the original SAS lineage.", output: "⟳ Processing 156 lineage edges...\n✓ Column-level lineage: 89/156 mapped\n⟳ Resolving indirect dependencies...", files: [], learnings: [], permissions: [], commits: [] },
+      { id: "s4", name: "Validate Z3", status: "pending", skills: ["gap-analysis"], prompt: "Run Z3 solver validation on extracted lineage. Prove that every source column has a valid path to its target. Flag any gaps or ambiguous transformations.", output: "", files: [], learnings: ["z3-constraints.md"], permissions: [], commits: [] },
+      { id: "s5", name: "Deploy & Review", status: "pending", skills: ["snowflake-deploy", "review-audit"], prompt: "Deploy generated SQL to Snowflake dev environment. Run integration tests. Generate audit report comparing SAS output vs Snowflake output for sample datasets.", output: "", files: [], learnings: [], permissions: ["write:snowflake-dev"], commits: [] },
+    ],
+    quality: { overall: 0.88, accuracy: 0.92, completeness: 0.85, correctness: 0.87 },
+    tokensUsed: 45200,
+    tokenBudget: 80000,
+    worktree: "worktree/sas-snowflake-etl",
+    created: "12 min ago",
+  },
+  {
+    id: 2,
+    name: "dbt Model Generation",
+    status: "done",
+    sprint: "Sprint 7",
+    steps: [
+      { id: "s1", name: "Schema Analysis", status: "done", skills: ["lineage-extract"], prompt: "Analyze Snowflake schema and generate dbt model stubs.", output: "✓ 23 models generated\n✓ Ref graph validated", files: [], learnings: [], permissions: [], commits: [{ hash: "d4f1e2b", msg: "feat: generate dbt model stubs from schema", files: { added: 23, modified: 0, removed: 0 }, time: "8m ago" }] },
+      { id: "s2", name: "Generate Models", status: "done", skills: ["dbt-model-gen"], prompt: "Generate full dbt models with tests and docs.", output: "✓ 23 models with 67 tests\n✓ Documentation generated", files: [], learnings: ["dbt-patterns.md"], permissions: [], commits: [{ hash: "e5a2f3c", msg: "feat: complete dbt models with tests", files: { added: 45, modified: 23, removed: 0 }, time: "5m ago" }] },
+      { id: "s3", name: "Review", status: "done", skills: ["review-audit"], prompt: "Review generated dbt models for best practices.", output: "✓ All models follow naming conventions\n✓ Test coverage: 94%\n✓ No circular dependencies", files: [], learnings: [], permissions: [], commits: [{ hash: "f6b3a4d", msg: "chore: review fixes and documentation", files: { added: 2, modified: 5, removed: 0 }, time: "3m ago" }] },
+    ],
+    quality: { overall: 0.91, accuracy: 0.93, completeness: 0.90, correctness: 0.89 },
+    tokensUsed: 32100,
+    tokenBudget: 50000,
+    worktree: "worktree/dbt-models",
+    created: "28 min ago",
+  },
+  {
+    id: 3,
+    name: "Recursion Scheme Prototype",
+    status: "queued",
+    sprint: "Sprint 7",
+    steps: [
+      { id: "s1", name: "Define Algebra", status: "pending", skills: ["sql-transform"], prompt: "Define base functor and algebra for SQL AST catamorphism in Clojure.", output: "", files: ["sql_ast.clj"], learnings: ["cata-patterns.md"], permissions: [], commits: [] },
+      { id: "s2", name: "Implement Cata", status: "pending", skills: [], prompt: "Implement catamorphism for SQL→SQL transformation.", output: "", files: [], learnings: [], permissions: [], commits: [] },
+      { id: "s3", name: "Benchmark", status: "pending", skills: [], prompt: "Benchmark cata approach vs current recursive implementation.", output: "", files: [], learnings: [], permissions: [], commits: [] },
+    ],
+    quality: { overall: 0, accuracy: 0, completeness: 0, correctness: 0 },
+    tokensUsed: 0,
+    tokenBudget: 40000,
+    worktree: "worktree/recursion-schemes",
+    created: "just now",
+  },
+  {
+    id: 4,
+    name: "Snowflake Native App Scaffold",
+    status: "reviewing",
+    sprint: "Sprint 7",
+    steps: [
+      { id: "s1", name: "App Structure", status: "done", skills: ["snowflake-deploy"], prompt: "Scaffold Snowflake Native App with stored procedures and React dashboard.", output: "✓ App manifest created\n✓ 5 stored procedures\n✓ React dashboard scaffolded", files: [], learnings: [], permissions: ["write:snowflake-dev"], commits: [{ hash: "a1b2c3d", msg: "feat: scaffold Snowflake Native App", files: { added: 18, modified: 0, removed: 0 }, time: "15m ago" }] },
+      { id: "s2", name: "Review", status: "running", skills: ["review-audit"], prompt: "Review Snowflake Native App for marketplace compliance and security.", output: "⟳ Checking security policies...\n✓ No data egress violations\n⟳ Validating marketplace requirements...", files: [], learnings: [], permissions: [], commits: [] },
+    ],
+    quality: { overall: 0.82, accuracy: 0.85, completeness: 0.80, correctness: 0.81 },
+    tokensUsed: 28400,
+    tokenBudget: 45000,
+    worktree: "worktree/snowflake-app",
+    created: "20 min ago",
+  },
+];
+
+const BAYESIAN_DATA = [
+  { label: "sas-parser", prior: 0.85, posterior: 0.92, color: "var(--green)" },
+  { label: "sql-transform", prior: 0.80, posterior: 0.87, color: "var(--blue)" },
+  { label: "lineage-extract", prior: 0.88, posterior: 0.94, color: "var(--cyan)" },
+  { label: "dbt-model-gen", prior: 0.72, posterior: 0.78, color: "var(--amber)" },
+  { label: "gap-analysis", prior: 0.82, posterior: 0.85, color: "var(--purple)" },
+  { label: "snowflake-deploy", prior: 0.65, posterior: 0.71, color: "var(--red)" },
+];
+
+const MARKOV_TRANSITIONS = [
+  { from: "Parse", to: "Transform", prob: 0.95 },
+  { from: "Transform", to: "Extract", prob: 0.88 },
+  { from: "Extract", to: "Validate", prob: 0.82 },
+  { from: "Validate", to: "Deploy", prob: 0.76 },
+  { from: "Deploy", to: "Review", prob: 0.91 },
+  { from: "any → fail", to: "Retry", prob: 0.70 },
+];
+
+const LEARNINGS = [
+  { text: "SAS INTCK function maps to Snowflake DATEDIFF but requires explicit datepart parameter — auto-inference from context works 87% of the time.", type: "positive", source: "chain-1/step-2", time: "1m ago" },
+  { text: "Catamorphism over SQL AST reduces transform code by ~35% but adds 12ms overhead per 1000 nodes — acceptable for batch, not real-time.", type: "neutral", source: "chain-3/proto", time: "5m ago" },
+  { text: "dbt model generation without explicit grain definition produces incorrect uniqueness tests 23% of the time. Always require grain input.", type: "negative", source: "chain-2/step-2", time: "8m ago" },
+  { text: "Z3 solver constraint generation from lineage DAG is O(n²) but can be optimized to O(n log n) with topological sort pre-pass.", type: "positive", source: "chain-1/step-4/plan", time: "12m ago" },
+];
+
+// ── COMPONENTS ──
+
+function StatusDot({ status }) {
+  return <div className={`chain-status ${status}`} />;
+}
+
+function StepDots({ steps }) {
+  const colors = { done: "var(--green)", running: "var(--amber)", pending: "var(--bg-3)", failed: "var(--red)" };
+  return (
+    <div className="chain-steps-mini">
+      {steps.map((s, i) => (
+        <div key={i} className="chain-step-dot" style={{ background: colors[s.status] || "var(--bg-3)" }} />
+      ))}
+    </div>
+  );
+}
+
+function Pipeline({ steps, activeStep, onStepClick }) {
+  return (
+    <div className="chain-pipeline">
+      {steps.map((s, i) => (
+        <React.Fragment key={s.id}>
+          {i > 0 && <span className="pipe-arrow">→</span>}
+          <div className={`pipe-step ${s.status} ${activeStep === i ? 'active' : ''}`} onClick={() => onStepClick(i)}>
+            {s.status === "done" && "✓ "}{s.status === "running" && "⟳ "}{s.name}
+          </div>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+function TerminalOutput({ output, running }) {
+  return (
+    <div className="terminal">
+      <div className="terminal-header">
+        <div className="terminal-dots">
+          <div className="terminal-dot" style={{ background: "var(--red)" }} />
+          <div className="terminal-dot" style={{ background: "var(--amber)" }} />
+          <div className="terminal-dot" style={{ background: "var(--green)" }} />
+        </div>
+        <span className="terminal-title">claude-code output</span>
+      </div>
+      <div className="terminal-body">
+        {output ? output.split('\n').map((line, i) => {
+          let cls = '';
+          if (line.startsWith('✓')) cls = 't-cmd';
+          else if (line.startsWith('⚠')) cls = 't-warn';
+          else if (line.startsWith('✗')) cls = 't-err';
+          else if (line.startsWith('⟳')) cls = 't-cyan';
+          return <div key={i} className={cls}>{line}</div>;
+        }) : <span className="t-dim">Waiting for execution...</span>}
+        {running && <span className="cursor-blink" />}
+      </div>
+    </div>
+  );
+}
+
+function CommitList({ commits }) {
+  if (!commits.length) return <div style={{ fontSize: 11, color: "var(--text-3)", fontStyle: "italic" }}>No commits yet</div>;
+  return (
+    <div className="commit-list">
+      {commits.map((c, i) => (
+        <div key={i} className="commit">
+          <span className="commit-hash">{c.hash}</span>
+          <div style={{ flex: 1 }}>
+            <div className="commit-msg">{c.msg}</div>
+            <div className="commit-files">
+              {c.files.added > 0 && <span className="added">+{c.files.added}</span>}
+              {c.files.modified > 0 && <span className="modified">~{c.files.modified}</span>}
+              {c.files.removed > 0 && <span className="removed">-{c.files.removed}</span>}
+            </div>
+          </div>
+          <span className="commit-meta">{c.time}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function QualityScoreCard({ label, score, color }) {
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+        <span style={{ fontSize: 11, color: "var(--text-2)" }}>{label}</span>
+        <span style={{ fontSize: 11, fontWeight: 600, color }}>{score > 0 ? (score * 100).toFixed(0) + '%' : '—'}</span>
+      </div>
+      <div className="score-bar">
+        <div className="score-fill" style={{ width: `${score * 100}%`, background: color }} />
+      </div>
+    </div>
+  );
+}
+
+function BayesianView() {
+  return (
+    <div>
+      <div className="quality-card">
+        <div className="quality-header">
+          <span className="quality-title">Skill Effectiveness (Bayesian Update)</span>
+        </div>
+        <div style={{ fontSize: 10, color: "var(--text-3)", marginBottom: 12 }}>Prior → Posterior after sprint observations</div>
+        {BAYESIAN_DATA.map((d, i) => (
+          <div key={i} className="bayes-row">
+            <span className="bayes-label">{d.label}</span>
+            <div className="bayes-bar-bg">
+              <div className="bayes-bar" style={{ width: `${d.posterior * 100}%`, background: `${d.color}88` }}>
+                <div style={{ position: "absolute", left: `${(d.prior / d.posterior) * 100}%`, top: 0, bottom: 0, width: 2, background: "var(--text-2)", opacity: 0.6 }} title={`Prior: ${(d.prior*100).toFixed(0)}%`} />
+              </div>
+            </div>
+            <span className="bayes-val" style={{ color: d.color }}>{(d.posterior * 100).toFixed(0)}%</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="quality-card">
+        <div className="quality-header">
+          <span className="quality-title">Markov Chain Transitions</span>
+        </div>
+        <div style={{ fontSize: 10, color: "var(--text-3)", marginBottom: 12 }}>Step success probabilities from historical chains</div>
+        {MARKOV_TRANSITIONS.map((t, i) => (
+          <div key={i} className="markov-chain-viz">
+            <span className="markov-node" style={{ color: "var(--cyan)" }}>{t.from}</span>
+            <span className="markov-arrow">→</span>
+            <span className="markov-node" style={{ color: "var(--green)" }}>{t.to}</span>
+            <span className="markov-prob">P={t.prob.toFixed(2)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LearningsView() {
+  return (
+    <div>
+      <div style={{ fontSize: 10, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--text-2)", marginBottom: 12 }}>Extracted Learnings</div>
+      {LEARNINGS.map((l, i) => (
+        <div key={i} className={`learning-item ${l.type}`}>
+          <div className="learning-text">{l.text}</div>
+          <div className="learning-meta">{l.source} · {l.time}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SkillsView() {
+  return (
+    <div>
+      <div className="quality-card">
+        <div className="quality-header">
+          <span className="quality-title">Skill Registry</span>
+        </div>
+        {SKILLS.map((s, i) => (
+          <div key={i} className="skill-row">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ color: "var(--purple)", fontSize: 12 }}>◆</span>
+              <span className="skill-name">{s.name}</span>
+              <span className="skill-version">{s.version}</span>
+            </div>
+            <span className="skill-score" style={{ color: s.score >= 0.85 ? "var(--green)" : s.score >= 0.75 ? "var(--amber)" : "var(--red)" }}>
+              {(s.score * 100).toFixed(0)}%
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NewChainModal({ open, onClose, onCreate }) {
+  const [name, setName] = useState("");
+  const [steps, setSteps] = useState("");
+  const [selectedSkills, setSelectedSkills] = useState([]);
+
+  if (!open) return null;
+
+  const toggleSkill = (s) => {
+    setSelectedSkills(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-box" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <span className="modal-title">New Chain of Prompts</span>
+          <button className="new-chain-btn" onClick={onClose} style={{ fontSize: 14 }}>×</button>
+        </div>
+        <div className="modal-body">
+          <div className="form-group">
+            <label className="form-label">Chain Name</label>
+            <input className="form-input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g., SAS Job CUSTOMER_LOAD Migration" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Steps (one per line — these become your chain)</label>
+            <textarea className="form-input form-textarea" value={steps} onChange={e => setSteps(e.target.value)} placeholder={"Parse source code\nTransform AST to target SQL\nExtract lineage\nValidate with Z3\nDeploy & review"} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Attach Skills</label>
+            <div className="chip-grid">
+              {SKILLS.map(s => (
+                <div key={s.name} className={`chip ${selectedSkills.includes(s.name) ? 'selected' : ''}`} onClick={() => toggleSkill(s.name)}>
+                  ◆ {s.name} <span style={{ opacity: 0.5 }}>{s.version}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Token Budget</label>
+            <input className="form-input" type="number" defaultValue={50000} placeholder="50000" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Git Worktree Branch</label>
+            <input className="form-input" defaultValue={`worktree/${name.toLowerCase().replace(/\s+/g,'-') || 'new-chain'}`} />
+          </div>
+        </div>
+        <div className="modal-footer">
+          <button className="action-btn" onClick={onClose}>Cancel</button>
+          <button className="action-btn primary" onClick={() => { onCreate(name, steps, selectedSkills); onClose(); }}>
+            ▶ Create & Queue
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── MAIN APP ──
+
+function App() {
+  const [chains, setChains] = useState(INITIAL_CHAINS);
+  const [activeChain, setActiveChain] = useState(0);
+  const [activeStep, setActiveStep] = useState(2); // running step
+  const [rightTab, setRightTab] = useState("quality");
+  const [showModal, setShowModal] = useState(false);
+
+  const chain = chains[activeChain];
+  const step = chain ? chain.steps[activeStep] : null;
+
+  const sprintTokens = chains.reduce((s, c) => s + c.tokensUsed, 0);
+  const sprintBudget = chains.reduce((s, c) => s + c.tokenBudget, 0);
+  const tokenPct = (sprintTokens / sprintBudget) * 100;
+
+  const handleCreate = (name, stepsText, skills) => {
+    const newSteps = stepsText.split('\n').filter(s => s.trim()).map((s, i) => ({
+      id: `s${i+1}`, name: s.trim(), status: "pending", skills: [], prompt: "", output: "", files: [], learnings: [], permissions: [], commits: [],
+    }));
+    const newChain = {
+      id: Date.now(), name: name || "Untitled Chain", status: "queued", sprint: "Sprint 7",
+      steps: newSteps, quality: { overall: 0, accuracy: 0, completeness: 0, correctness: 0 },
+      tokensUsed: 0, tokenBudget: 50000, worktree: `worktree/${name.toLowerCase().replace(/\s+/g, '-')}`, created: "just now",
+    };
+    setChains(prev => [...prev, newChain]);
+    setActiveChain(chains.length);
+    setActiveStep(0);
+  };
+
+  return (
+    <div className="app">
+      {/* ── TOPBAR ── */}
+      <div className="topbar">
+        <div className="logo">
+          <span className="logo-mark">CoP</span>
+          <span className="logo-sub">Chain of Prompts</span>
+        </div>
+        <div className="topbar-right">
+          <div className="token-meter">
+            <span className="token-label">{(sprintTokens/1000).toFixed(0)}k / {(sprintBudget/1000).toFixed(0)}k tokens</span>
+            <div className="token-bar-bg">
+              <div className="token-bar-fill" style={{ width: `${tokenPct}%`, background: tokenPct > 80 ? 'var(--red)' : tokenPct > 60 ? 'var(--amber)' : 'var(--green)' }} />
+            </div>
+          </div>
+          <span className="sprint-badge">Sprint 7 — 4 chains</span>
+        </div>
+      </div>
+
+      <div className="main">
+        {/* ── LEFT: CHAIN LIST ── */}
+        <div className="sidebar">
+          <div className="sidebar-header">
+            <span className="sidebar-title">Chains</span>
+            <button className="new-chain-btn" onClick={() => setShowModal(true)}>+</button>
+          </div>
+          <div className="chains-list">
+            {chains.map((c, i) => (
+              <div key={c.id} className={`chain-item ${activeChain === i ? 'active' : ''}`} onClick={() => { setActiveChain(i); setActiveStep(Math.max(0, c.steps.findIndex(s => s.status === 'running' || s.status === 'pending'))); }}>
+                <div className="chain-item-top">
+                  <span className="chain-name">{c.name}</span>
+                  <StatusDot status={c.status} />
+                </div>
+                <div className="chain-meta">
+                  <span className="chain-meta-item">{c.steps.length} steps</span>
+                  <span className="chain-meta-item">{(c.tokensUsed/1000).toFixed(0)}k tok</span>
+                  <span className="chain-meta-item">{c.created}</span>
+                </div>
+                <StepDots steps={c.steps} />
+              </div>
+            ))}
+          </div>
+
+          {/* Sprint summary at bottom of sidebar */}
+          <div style={{ padding: 12, borderTop: "1px solid var(--border)" }}>
+            <div className="sprint-header-card" style={{ margin: 0 }}>
+              <div className="sprint-name">Sprint 7</div>
+              <div className="sprint-stats">
+                <div className="sprint-stat">
+                  <div className="sprint-stat-val" style={{ color: "var(--green)" }}>{chains.filter(c=>c.status==='done').length}</div>
+                  <div className="sprint-stat-label">Done</div>
+                </div>
+                <div className="sprint-stat">
+                  <div className="sprint-stat-val" style={{ color: "var(--amber)" }}>{chains.filter(c=>c.status==='running'||c.status==='reviewing').length}</div>
+                  <div className="sprint-stat-label">Active</div>
+                </div>
+                <div className="sprint-stat">
+                  <div className="sprint-stat-val" style={{ color: "var(--text-2)" }}>{chains.filter(c=>c.status==='queued').length}</div>
+                  <div className="sprint-stat-label">Queued</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ── CENTER: EXECUTION ── */}
+        <div className="center">
+          {chain ? (
+            <>
+              <div className="center-header">
+                <div className="center-header-top">
+                  <div>
+                    <div className="chain-title">{chain.name}</div>
+                    <div style={{ fontSize: 11, color: "var(--text-2)", marginTop: 4 }}>
+                      <span style={{ color: "var(--blue)" }}>{chain.worktree}</span> · {chain.steps.filter(s=>s.status==='done').length}/{chain.steps.length} steps · {(chain.tokensUsed/1000).toFixed(0)}k tokens
+                    </div>
+                  </div>
+                  <div className="chain-actions">
+                    {chain.status === 'queued' && <button className="action-btn primary">▶ Execute</button>}
+                    {chain.status === 'running' && <button className="action-btn danger">⏸ Pause</button>}
+                    <button className="action-btn">⟳ Re-run</button>
+                    <button className="action-btn">◊ Clone</button>
+                  </div>
+                </div>
+                <Pipeline steps={chain.steps} activeStep={activeStep} onStepClick={setActiveStep} />
+              </div>
+
+              <div className="center-body">
+                {step && (
+                  <div className="step-detail">
+                    {/* Prompt */}
+                    <div className="step-section">
+                      <div className="step-section-title">Prompt</div>
+                      <div className="prompt-block">
+                        <div className="prompt-header">
+                          <span className="prompt-label">Chain Step {activeStep + 1}: {step.name}</span>
+                          <span style={{ fontSize: 10, color: "var(--text-3)" }}>{step.status}</span>
+                        </div>
+                        <div className="prompt-body" contentEditable={step.status === 'pending'} suppressContentEditableWarning>
+                          {step.prompt || 'Click to write prompt...'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Attachments */}
+                    <div className="step-section">
+                      <div className="step-section-title">Attached Context</div>
+                      <div className="attachments">
+                        {step.skills.map(s => (
+                          <div key={s} className="attachment skill-badge">
+                            <span className="attachment-icon">◆</span> {s}
+                            <span className="remove">×</span>
+                          </div>
+                        ))}
+                        {step.files.map(f => (
+                          <div key={f} className="attachment file-badge">
+                            <span className="attachment-icon">◇</span> {f}
+                            <span className="remove">×</span>
+                          </div>
+                        ))}
+                        {step.learnings.map(l => (
+                          <div key={l} className="attachment learning-badge">
+                            <span className="attachment-icon">★</span> {l}
+                            <span className="remove">×</span>
+                          </div>
+                        ))}
+                        {step.permissions.map(p => (
+                          <div key={p} className="attachment">
+                            <span className="attachment-icon" style={{ color: "var(--red)" }}>⚿</span> {p}
+                            <span className="remove">×</span>
+                          </div>
+                        ))}
+                        <div className="attachment" style={{ cursor: "pointer", color: "var(--text-3)", borderStyle: "dashed" }}>+ attach</div>
+                      </div>
+                    </div>
+
+                    {/* Output */}
+                    <div className="step-section">
+                      <div className="step-section-title">Output</div>
+                      <TerminalOutput output={step.output} running={step.status === 'running'} />
+                    </div>
+
+                    {/* Commits */}
+                    <div className="step-section">
+                      <div className="step-section-title">Git Commits</div>
+                      <CommitList commits={step.commits} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="empty-state">
+              <div className="empty-icon">⛓</div>
+              <div className="empty-title">No chain selected</div>
+              <div className="empty-sub">Select a chain from the sidebar or create a new one</div>
+            </div>
+          )}
+        </div>
+
+        {/* ── RIGHT: QUALITY PANEL ── */}
+        <div className="right-panel">
+          <div className="panel-tabs">
+            {["quality", "bayesian", "learnings", "skills"].map(t => (
+              <div key={t} className={`panel-tab ${rightTab === t ? 'active' : ''}`} onClick={() => setRightTab(t)}>{t}</div>
+            ))}
+          </div>
+          <div className="panel-body">
+            {rightTab === "quality" && chain && (
+              <div>
+                <div className="quality-card">
+                  <div className="quality-header">
+                    <span className="quality-title">Chain Quality</span>
+                    <span className="quality-score" style={{ color: chain.quality.overall >= 0.85 ? "var(--green)" : chain.quality.overall >= 0.7 ? "var(--amber)" : chain.quality.overall > 0 ? "var(--red)" : "var(--text-3)" }}>
+                      {chain.quality.overall > 0 ? (chain.quality.overall * 100).toFixed(0) + '%' : '—'}
+                    </span>
+                  </div>
+                  <QualityScoreCard label="Accuracy" score={chain.quality.accuracy} color="var(--green)" />
+                  <QualityScoreCard label="Completeness" score={chain.quality.completeness} color="var(--blue)" />
+                  <QualityScoreCard label="Correctness" score={chain.quality.correctness} color="var(--cyan)" />
+                </div>
+
+                <div className="quality-card">
+                  <div className="quality-header">
+                    <span className="quality-title">Token Usage</span>
+                  </div>
+                  <QualityScoreCard label="Budget Used" score={chain.tokensUsed / chain.tokenBudget} color={chain.tokensUsed / chain.tokenBudget > 0.8 ? "var(--red)" : "var(--amber)"} />
+                  <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 4 }}>
+                    {(chain.tokensUsed/1000).toFixed(1)}k of {(chain.tokenBudget/1000).toFixed(0)}k tokens used
+                  </div>
+                </div>
+
+                <div className="quality-card">
+                  <div className="quality-header">
+                    <span className="quality-title">Skills Used</span>
+                  </div>
+                  {[...new Set(chain.steps.flatMap(s => s.skills))].map(skill => {
+                    const sk = SKILLS.find(s => s.name === skill);
+                    return sk ? (
+                      <div key={skill} className="skill-row">
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ color: "var(--purple)", fontSize: 10 }}>◆</span>
+                          <span className="skill-name">{sk.name}</span>
+                          <span className="skill-version">{sk.version}</span>
+                        </div>
+                        <span className="skill-score" style={{ color: sk.score >= 0.85 ? "var(--green)" : "var(--amber)" }}>{(sk.score*100).toFixed(0)}%</span>
+                      </div>
+                    ) : null;
+                  })}
+                </div>
+              </div>
+            )}
+            {rightTab === "bayesian" && <BayesianView />}
+            {rightTab === "learnings" && <LearningsView />}
+            {rightTab === "skills" && <SkillsView />}
+          </div>
+        </div>
+      </div>
+
+      <NewChainModal open={showModal} onClose={() => setShowModal(false)} onCreate={handleCreate} />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("app")).render(<App />);
+</script>
+</body>
+</html>

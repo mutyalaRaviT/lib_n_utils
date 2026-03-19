@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CoT Engine — LineageQ</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --surface: #141414;
+    --surface-2: #1a1a1a;
+    --surface-3: #222;
+    --border: #2a2a2a;
+    --border-active: #444;
+    --text: #e0e0e0;
+    --text-dim: #777;
+    --text-muted: #555;
+    --accent: #ff6b35;
+    --accent-dim: #ff6b3533;
+    --green: #4caf50;
+    --green-dim: #4caf5022;
+    --red: #ef4444;
+    --red-dim: #ef444422;
+    --yellow: #f59e0b;
+    --yellow-dim: #f59e0b22;
+    --blue: #3b82f6;
+    --blue-dim: #3b82f622;
+    --tag-sas: #e879f9;
+    --tag-parsing: #67e8f9;
+    --tag-ast: #fbbf24;
+    --tag-lineage: #4ade80;
+    --tag-testing: #f87171;
+    --tag-sql: #60a5fa;
+    --tag-clojure: #a78bfa;
+    --tag-migration: #fb923c;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  /* === HEADER === */
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    backdrop-filter: blur(20px);
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .logo {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 2px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+
+  .logo span {
+    color: var(--text-dim);
+    font-weight: 400;
+  }
+
+  .header-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulse-dot 2s infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .pipeline-progress {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .pipeline-step-indicator {
+    width: 32px;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    transition: background 0.4s ease;
+  }
+
+  .pipeline-step-indicator.active {
+    background: var(--accent);
+  }
+
+  .pipeline-step-indicator.done {
+    background: var(--green);
+  }
+
+  /* === MAIN CONTAINER === */
+  .main {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 40px 24px 120px;
+  }
+
+  /* === STEP === */
+  .step {
+    margin-bottom: 2px;
+    opacity: 0.35;
+    transition: opacity 0.5s ease, transform 0.4s ease;
+    transform: translateY(8px);
+  }
+
+  .step.active {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .step.completed {
+    opacity: 0.7;
+    transform: translateY(0);
+  }
+
+  .step-connector {
+    width: 1px;
+    height: 32px;
+    background: var(--border);
+    margin-left: 15px;
+    position: relative;
+  }
+
+  .step-connector.done {
+    background: linear-gradient(to bottom, var(--green), var(--border));
+  }
+
+  .step-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .step-number {
+    width: 30px;
+    height: 30px;
+    border: 1.5px solid var(--border);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dim);
+    flex-shrink: 0;
+    transition: all 0.3s ease;
+  }
+
+  .step.active .step-number {
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 12px var(--accent-dim);
+  }
+
+  .step.completed .step-number {
+    border-color: var(--green);
+    color: var(--green);
+    background: var(--green-dim);
+  }
+
+  .step-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+  }
+
+  .step.active .step-title {
+    color: var(--text);
+  }
+
+  .step-label {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-weight: 500;
+  }
+
+  .label-human { background: var(--accent-dim); color: var(--accent); }
+  .label-ai { background: var(--blue-dim); color: var(--blue); }
+  .label-gate { background: var(--yellow-dim); color: var(--yellow); }
+
+  .step-body {
+    margin-left: 42px;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .panel-inner {
+    padding: 20px;
+  }
+
+  /* === STEP 1: TASK INPUT === */
+  .task-input-wrapper {
+    position: relative;
+  }
+
+  .task-input {
+    width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 16px;
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    resize: none;
+    outline: none;
+    transition: border-color 0.2s;
+    line-height: 1.5;
+  }
+
+  .task-input:focus {
+    border-color: var(--accent);
+  }
+
+  .task-input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .task-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 10px;
+  }
+
+  .char-count {
+    font-size: 10px;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+  }
+
+  .btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    padding: 8px 20px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    background: transparent;
+    color: var(--text-dim);
+  }
+
+  .btn:hover {
+    border-color: var(--text-dim);
+    color: var(--text);
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+  }
+
+  .btn-primary:hover {
+    background: #ff8255;
+    border-color: #ff8255;
+  }
+
+  .btn-approve {
+    background: var(--green-dim);
+    border-color: var(--green);
+    color: var(--green);
+  }
+
+  .btn-approve:hover {
+    background: var(--green);
+    color: var(--bg);
+  }
+
+  .btn-reject {
+    background: var(--red-dim);
+    border-color: var(--red);
+    color: var(--red);
+  }
+
+  .btn-reject:hover {
+    background: var(--red);
+    color: white;
+  }
+
+  /* === STEP 2: SKILL SELECTOR === */
+  .tag-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 20px;
+  }
+
+  .tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 5px 12px;
+    border-radius: 3px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.2s ease;
+    user-select: none;
+    position: relative;
+  }
+
+  .tag[data-tag="sas"] { background: #e879f91a; color: var(--tag-sas); border-color: #e879f933; }
+  .tag[data-tag="parsing"] { background: #67e8f91a; color: var(--tag-parsing); border-color: #67e8f933; }
+  .tag[data-tag="ast"] { background: #fbbf241a; color: var(--tag-ast); border-color: #fbbf2433; }
+  .tag[data-tag="lineage"] { background: #4ade801a; color: var(--tag-lineage); border-color: #4ade8033; }
+  .tag[data-tag="testing"] { background: #f871711a; color: var(--tag-testing); border-color: #f8717133; }
+  .tag[data-tag="sql"] { background: #60a5fa1a; color: var(--tag-sql); border-color: #60a5fa33; }
+  .tag[data-tag="clojure"] { background: #a78bfa1a; color: var(--tag-clojure); border-color: #a78bfa33; }
+  .tag[data-tag="migration"] { background: #fb923c1a; color: var(--tag-migration); border-color: #fb923c33; }
+
+  .tag.selected {
+    box-shadow: 0 0 10px currentColor;
+    border-color: currentColor;
+    transform: scale(1.05);
+  }
+
+  .tag .tag-count {
+    font-size: 9px;
+    opacity: 0.6;
+    margin-left: 4px;
+  }
+
+  .skills-grid {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .skill-item {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    opacity: 0;
+    transform: translateY(6px);
+    animation: fadeSlideIn 0.3s ease forwards;
+  }
+
+  .skill-item:nth-child(1) { animation-delay: 0.05s; }
+  .skill-item:nth-child(2) { animation-delay: 0.1s; }
+  .skill-item:nth-child(3) { animation-delay: 0.15s; }
+  .skill-item:nth-child(4) { animation-delay: 0.2s; }
+
+  @keyframes fadeSlideIn {
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .skill-item:hover {
+    border-color: var(--border-active);
+  }
+
+  .skill-item.selected {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+
+  .skill-checkbox {
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--border-active);
+    border-radius: 3px;
+    flex-shrink: 0;
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+  }
+
+  .skill-item.selected .skill-checkbox {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .skill-checkbox-mark {
+    display: none;
+    color: var(--bg);
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .skill-item.selected .skill-checkbox-mark {
+    display: block;
+  }
+
+  .skill-info { flex: 1; }
+
+  .skill-name {
+    font-weight: 600;
+    font-size: 12px;
+    margin-bottom: 4px;
+  }
+
+  .skill-desc {
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.5;
+  }
+
+  .skill-tags {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .skill-tag-mini {
+    font-size: 9px;
+    padding: 1px 6px;
+    border-radius: 2px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .skills-summary {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .selected-count {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .selected-count strong {
+    color: var(--accent);
+  }
+
+  /* === STEP 3: PLAN REVIEW === */
+  .plan-section {
+    margin-bottom: 16px;
+  }
+
+  .plan-section:last-child {
+    margin-bottom: 0;
+  }
+
+  .plan-section-title {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    font-weight: 600;
+  }
+
+  .function-spec {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    position: relative;
+  }
+
+  .function-spec:last-child {
+    margin-bottom: 0;
+  }
+
+  .fn-signature {
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 6px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .fn-desc {
+    color: var(--text-dim);
+    font-size: 11px;
+    margin-bottom: 8px;
+  }
+
+  .fn-io {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .fn-io-block {
+    background: var(--surface-3);
+    padding: 8px 10px;
+    border-radius: 3px;
+    font-size: 10px;
+  }
+
+  .fn-io-label {
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-size: 9px;
+    margin-bottom: 4px;
+  }
+
+  .fn-io-type {
+    color: var(--tag-clojure);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .pipeline-flow {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+  }
+
+  .pipeline-fn {
+    padding: 4px 10px;
+    background: var(--surface-3);
+    border-radius: 3px;
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .pipeline-arrow {
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .gate-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* === STEP 4: EXECUTION === */
+  .execution-grid {
+    display: grid;
+    gap: 8px;
+  }
+
+  .exec-item {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: all 0.3s ease;
+  }
+
+  .exec-status {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .exec-status.pass { background: var(--green); box-shadow: 0 0 8px var(--green-dim); }
+  .exec-status.fail { background: var(--red); box-shadow: 0 0 8px var(--red-dim); }
+  .exec-status.running { background: var(--yellow); animation: pulse-dot 1s infinite; }
+  .exec-status.pending { background: var(--text-muted); }
+
+  .exec-info { flex: 1; }
+
+  .exec-fn-name {
+    font-weight: 600;
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .exec-detail {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+
+  .exec-timing {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .exec-expand {
+    font-size: 10px;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 6px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    transition: all 0.2s;
+  }
+
+  .exec-expand:hover {
+    color: var(--text);
+    border-color: var(--border-active);
+  }
+
+  .test-results-summary {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+
+  .result-stat {
+    text-align: center;
+  }
+
+  .result-stat-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .result-stat-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  .code-preview {
+    margin-top: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    display: none;
+  }
+
+  .code-preview.visible {
+    display: block;
+  }
+
+  .code-preview-header {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 10px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .code-preview-body {
+    padding: 12px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    line-height: 1.7;
+    color: var(--text-dim);
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  .code-preview-body .kw { color: var(--tag-clojure); }
+  .code-preview-body .fn { color: var(--accent); }
+  .code-preview-body .str { color: var(--tag-lineage); }
+  .code-preview-body .comment { color: var(--text-muted); font-style: italic; }
+
+  /* === LINEAGE TRACE (collapsed) === */
+  .lineage-trace {
+    margin-top: 12px;
+    padding: 12px 16px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+
+  .lineage-node {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    padding: 4px 0;
+  }
+
+  .lineage-icon {
+    font-size: 10px;
+    width: 20px;
+    text-align: center;
+  }
+
+  .lineage-path {
+    color: var(--text-dim);
+  }
+
+  .lineage-path span {
+    color: var(--text);
+  }
+
+  .lineage-arrow-down {
+    margin-left: 8px;
+    color: var(--text-muted);
+    font-size: 10px;
+    padding: 2px 0;
+  }
+
+  /* === ANIMATIONS === */
+  .typing-dots {
+    display: inline-flex;
+    gap: 3px;
+    margin-left: 8px;
+  }
+
+  .typing-dots span {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: typing 1.2s infinite;
+  }
+
+  .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes typing {
+    0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+    30% { opacity: 1; transform: translateY(-3px); }
+  }
+
+  /* === SCROLLBAR === */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border-active); border-radius: 2px; }
+
+  /* === TOAST === */
+  .toast {
+    position: fixed;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 20px;
+    font-size: 11px;
+    color: var(--text);
+    z-index: 200;
+    opacity: 0;
+    transition: all 0.3s ease;
+    pointer-events: none;
+  }
+
+  .toast.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+  }
+
+  /* === RESPONSIVE === */
+  @media (max-width: 640px) {
+    .main { padding: 24px 16px 80px; }
+    .fn-io { grid-template-columns: 1fr; }
+    .test-results-summary { grid-template-columns: repeat(2, 1fr); }
+    .header { padding: 12px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="header">
+  <div class="header-left">
+    <div class="logo">COT<span>engine</span></div>
+    <div class="pipeline-progress">
+      <div class="pipeline-step-indicator active" id="ind-1"></div>
+      <div class="pipeline-step-indicator" id="ind-2"></div>
+      <div class="pipeline-step-indicator" id="ind-3"></div>
+      <div class="pipeline-step-indicator" id="ind-4"></div>
+    </div>
+  </div>
+  <div class="header-status">
+    <div class="status-dot"></div>
+    <span id="global-status">awaiting task</span>
+  </div>
+</header>
+
+<main class="main">
+
+  <!-- STEP 1: TASK INPUT -->
+  <div class="step active" id="step-1">
+    <div class="step-header">
+      <div class="step-number">1</div>
+      <div class="step-title">Task</div>
+      <div class="step-label label-human">you</div>
+    </div>
+    <div class="step-body">
+      <div class="panel">
+        <div class="panel-inner">
+          <div class="task-input-wrapper">
+            <textarea class="task-input" id="task-input" rows="2" placeholder="Parse SAS macro definitions and extract column-level lineage..."></textarea>
+          </div>
+          <div class="task-meta">
+            <span class="char-count" id="char-count">0 chars</span>
+            <button class="btn btn-primary" id="btn-submit-task" onclick="submitTask()">Submit →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-connector" id="conn-1-2"></div>
+
+  <!-- STEP 2: SKILL SELECTOR -->
+  <div class="step" id="step-2">
+    <div class="step-header">
+      <div class="step-number">2</div>
+      <div class="step-title">Select Skills</div>
+      <div class="step-label label-human">you</div>
+    </div>
+    <div class="step-body">
+      <div class="panel">
+        <div class="panel-inner">
+          <div class="tag-cloud" id="tag-cloud"></div>
+          <div class="skills-grid" id="skills-grid"></div>
+          <div class="skills-summary">
+            <span class="selected-count"><strong id="skill-count">0</strong> skills selected</span>
+            <button class="btn btn-primary" id="btn-compose" onclick="composeSkills()">Compose & Plan →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-connector" id="conn-2-3"></div>
+
+  <!-- STEP 3: PLAN REVIEW -->
+  <div class="step" id="step-3">
+    <div class="step-header">
+      <div class="step-number">3</div>
+      <div class="step-title">Plan Review</div>
+      <div class="step-label label-gate">gate</div>
+    </div>
+    <div class="step-body">
+      <div class="panel">
+        <div class="panel-inner" id="plan-content">
+          <div style="color: var(--text-muted); font-size: 11px;">Waiting for skill composition...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-connector" id="conn-3-4"></div>
+
+  <!-- STEP 4: EXECUTION + RESULTS -->
+  <div class="step" id="step-4">
+    <div class="step-header">
+      <div class="step-number">4</div>
+      <div class="step-title">Execute & Verify</div>
+      <div class="step-label label-gate">gate</div>
+    </div>
+    <div class="step-body">
+      <div class="panel">
+        <div class="panel-inner" id="exec-content">
+          <div style="color: var(--text-muted); font-size: 11px;">Waiting for approved plan...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// === DATA ===
+const TAGS = ['sas', 'parsing', 'ast', 'lineage', 'testing', 'sql', 'clojure', 'migration'];
+
+const SKILLS = [
+  { id: 'sas-tokenizer', name: 'SAS Tokenizer', desc: 'Tokenize SAS source into a stream of classified tokens', tags: ['sas', 'parsing'] },
+  { id: 'sas-macro-resolver', name: 'SAS Macro Resolver', desc: 'Resolve nested macro definitions and expand macro calls', tags: ['sas', 'parsing', 'ast'], depends: ['sas-tokenizer'] },
+  { id: 'column-lineage-extract', name: 'Column Lineage Extractor', desc: 'Extract column-level data flow from parsed statements', tags: ['lineage', 'sql', 'ast'] },
+  { id: 'lineage-graph-builder', name: 'Lineage Graph Builder', desc: 'Build directed acyclic graph from lineage edges', tags: ['lineage', 'clojure'] },
+  { id: 'retain-handler', name: 'RETAIN Variable Handler', desc: 'Handle SAS RETAIN semantics through functional transforms', tags: ['sas', 'ast', 'migration'] },
+  { id: 'sql-parser', name: 'SQL Statement Parser', desc: 'Parse SQL SELECT/INSERT/MERGE into normalized AST', tags: ['sql', 'parsing', 'ast'] },
+  { id: 'test-gen', name: 'Test Case Generator', desc: 'Generate clojure.test cases from FAQ specifications', tags: ['testing', 'clojure'] },
+  { id: 'ast-walker', name: 'AST Walker / Zipper', desc: 'Generic tree walking with zipper-based navigation', tags: ['ast', 'clojure'] },
+  { id: 'migration-emitter', name: 'Python Code Emitter', desc: 'Emit Python/pandas code from normalized IR', tags: ['migration', 'ast'] },
+  { id: 'gap-analyzer', name: 'Gap Analyzer', desc: 'Identify transformation gaps between source and target', tags: ['lineage', 'testing', 'migration'] },
+];
+
+const selectedTags = new Set();
+const selectedSkills = new Set();
+let currentStep = 1;
+
+// === TAG CLOUD ===
+function renderTagCloud() {
+  const cloud = document.getElementById('tag-cloud');
+  cloud.innerHTML = '';
+  TAGS.forEach(tag => {
+    const count = SKILLS.filter(s => s.tags.includes(tag)).length;
+    const el = document.createElement('div');
+    el.className = `tag${selectedTags.has(tag) ? ' selected' : ''}`;
+    el.dataset.tag = tag;
+    el.innerHTML = `#${tag}<span class="tag-count">${count}</span>`;
+    el.onclick = () => toggleTag(tag);
+    cloud.appendChild(el);
+  });
+}
+
+function toggleTag(tag) {
+  if (selectedTags.has(tag)) selectedTags.delete(tag);
+  else selectedTags.add(tag);
+  renderTagCloud();
+  renderSkills();
+}
+
+function renderSkills() {
+  const grid = document.getElementById('skills-grid');
+  const filtered = selectedTags.size === 0 ? SKILLS :
+    SKILLS.filter(s => s.tags.some(t => selectedTags.has(t)));
+
+  grid.innerHTML = '';
+  filtered.forEach(skill => {
+    const el = document.createElement('div');
+    el.className = `skill-item${selectedSkills.has(skill.id) ? ' selected' : ''}`;
+    el.onclick = () => toggleSkill(skill.id);
+    el.innerHTML = `
+      <div class="skill-checkbox"><span class="skill-checkbox-mark">✓</span></div>
+      <div class="skill-info">
+        <div class="skill-name">${skill.name}</div>
+        <div class="skill-desc">${skill.desc}</div>
+        <div class="skill-tags">
+          ${skill.tags.map(t => `<span class="skill-tag-mini tag" data-tag="${t}">#${t}</span>`).join('')}
+        </div>
+      </div>
+    `;
+    grid.appendChild(el);
+  });
+
+  document.getElementById('skill-count').textContent = selectedSkills.size;
+}
+
+function toggleSkill(id) {
+  if (selectedSkills.has(id)) selectedSkills.delete(id);
+  else selectedSkills.add(id);
+  renderSkills();
+}
+
+// === STEP MANAGEMENT ===
+function setStep(n) {
+  currentStep = n;
+  for (let i = 1; i <= 4; i++) {
+    const step = document.getElementById(`step-${i}`);
+    const ind = document.getElementById(`ind-${i}`);
+    step.classList.remove('active', 'completed');
+    ind.classList.remove('active', 'done');
+    if (i < n) {
+      step.classList.add('completed');
+      ind.classList.add('done');
+    } else if (i === n) {
+      step.classList.add('active');
+      ind.classList.add('active');
+    }
+  }
+  for (let i = 1; i <= 3; i++) {
+    const conn = document.getElementById(`conn-${i}-${i+1}`);
+    conn.classList.toggle('done', i < n);
+  }
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+function updateStatus(msg) {
+  document.getElementById('global-status').textContent = msg;
+}
+
+// === STEP 1: SUBMIT TASK ===
+function submitTask() {
+  const input = document.getElementById('task-input');
+  if (!input.value.trim()) {
+    toast('Enter a task first');
+    return;
+  }
+  setStep(2);
+  updateStatus('selecting skills');
+  toast('Task submitted');
+  renderTagCloud();
+  renderSkills();
+  setTimeout(() => {
+    document.getElementById('step-2').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 200);
+}
+
+// === STEP 2: COMPOSE SKILLS ===
+function composeSkills() {
+  if (selectedSkills.size === 0) {
+    toast('Select at least one skill');
+    return;
+  }
+  setStep(3);
+  updateStatus('generating plan...');
+  toast('Composing skills with Opus...');
+
+  const planEl = document.getElementById('plan-content');
+  planEl.innerHTML = `<div style="color: var(--text-dim); font-size: 11px;">Generating plan<span class="typing-dots"><span></span><span></span><span></span></span></div>`;
+
+  setTimeout(() => {
+    renderPlan();
+    updateStatus('awaiting review');
+    document.getElementById('step-3').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 1800);
+}
+
+function renderPlan() {
+  const planEl = document.getElementById('plan-content');
+  planEl.innerHTML = `
+    <div class="plan-section">
+      <div class="plan-section-title">Pipeline Composition</div>
+      <div class="pipeline-flow">
+        <span class="pipeline-fn">tokenize-sas</span>
+        <span class="pipeline-arrow">→</span>
+        <span class="pipeline-fn">resolve-macros</span>
+        <span class="pipeline-arrow">→</span>
+        <span class="pipeline-fn">parse-statements</span>
+        <span class="pipeline-arrow">→</span>
+        <span class="pipeline-fn">extract-lineage</span>
+        <span class="pipeline-arrow">→</span>
+        <span class="pipeline-fn">build-graph</span>
+      </div>
+    </div>
+
+    <div class="plan-section">
+      <div class="plan-section-title">Function Specifications</div>
+
+      <div class="function-spec">
+        <div class="fn-signature">(defn tokenize-sas [source-str])</div>
+        <div class="fn-desc">Tokenize raw SAS source into classified token stream</div>
+        <div class="fn-io">
+          <div class="fn-io-block">
+            <div class="fn-io-label">Input</div>
+            <div class="fn-io-type">String</div>
+          </div>
+          <div class="fn-io-block">
+            <div class="fn-io-label">Output</div>
+            <div class="fn-io-type">[{:type :kw :value "data" :line 1}]</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="function-spec">
+        <div class="fn-signature">(defn resolve-macros [tokens macro-env])</div>
+        <div class="fn-desc">Expand macro references, handle nesting up to depth 50</div>
+        <div class="fn-io">
+          <div class="fn-io-block">
+            <div class="fn-io-label">Input</div>
+            <div class="fn-io-type">[Token] × MacroEnv</div>
+          </div>
+          <div class="fn-io-block">
+            <div class="fn-io-label">Output</div>
+            <div class="fn-io-type">[Token] (expanded)</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="function-spec">
+        <div class="fn-signature">(defn extract-column-lineage [ast])</div>
+        <div class="fn-desc">Walk AST to produce column-level source→target edges</div>
+        <div class="fn-io">
+          <div class="fn-io-block">
+            <div class="fn-io-label">Input</div>
+            <div class="fn-io-type">AST (nested maps)</div>
+          </div>
+          <div class="fn-io-block">
+            <div class="fn-io-label">Output</div>
+            <div class="fn-io-type">[{:src :tgt :transform}]</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="function-spec">
+        <div class="fn-signature">(defn build-lineage-graph [edges])</div>
+        <div class="fn-desc">Construct DAG from lineage edges, detect cycles</div>
+        <div class="fn-io">
+          <div class="fn-io-block">
+            <div class="fn-io-label">Input</div>
+            <div class="fn-io-type">[{:src :tgt :transform}]</div>
+          </div>
+          <div class="fn-io-block">
+            <div class="fn-io-label">Output</div>
+            <div class="fn-io-type">{:nodes #{} :edges #{} :meta {}}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="plan-section">
+      <div class="plan-section-title">Edge Cases</div>
+      <div class="function-spec">
+        <div class="fn-desc" style="color: var(--text);">
+          • Nested macro depth > 50 → throw with context<br>
+          • Circular macro refs → detect & report cycle path<br>
+          • RETAIN across DATA steps → thread accumulator<br>
+          • Missing column refs → log warning, continue
+        </div>
+      </div>
+    </div>
+
+    <div class="gate-actions">
+      <button class="btn btn-approve" onclick="approvePlan()">✓ Approve Plan</button>
+      <button class="btn btn-reject" onclick="rejectPlan()">✕ Reject</button>
+      <button class="btn" onclick="toast('Edit mode coming soon')">Edit</button>
+    </div>
+  `;
+}
+
+// === STEP 3: APPROVE/REJECT PLAN ===
+function approvePlan() {
+  setStep(4);
+  updateStatus('executing...');
+  toast('Plan approved — executing with Sonnet');
+  renderExecution();
+  setTimeout(() => {
+    document.getElementById('step-4').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 200);
+}
+
+function rejectPlan() {
+  toast('Plan rejected — regenerating...');
+  updateStatus('regenerating plan...');
+  const planEl = document.getElementById('plan-content');
+  planEl.innerHTML = `<div style="color: var(--text-dim); font-size: 11px;">Regenerating plan<span class="typing-dots"><span></span><span></span><span></span></span></div>`;
+  setTimeout(() => {
+    renderPlan();
+    updateStatus('awaiting review');
+  }, 2000);
+}
+
+// === STEP 4: EXECUTION ===
+function renderExecution() {
+  const execEl = document.getElementById('exec-content');
+  const functions = [
+    { name: 'tokenize-sas', tests: 12, detail: 'Generating tests → implementing → REPL validating' },
+    { name: 'resolve-macros', tests: 8, detail: 'Generating tests → implementing → REPL validating' },
+    { name: 'parse-statements', tests: 15, detail: 'Generating tests → implementing → REPL validating' },
+    { name: 'extract-column-lineage', tests: 10, detail: 'Generating tests → implementing → REPL validating' },
+    { name: 'build-lineage-graph', tests: 6, detail: 'Generating tests → implementing → REPL validating' },
+  ];
+
+  execEl.innerHTML = `
+    <div class="execution-grid" id="exec-grid">
+      ${functions.map((f, i) => `
+        <div class="exec-item" id="exec-${i}">
+          <div class="exec-status pending" id="exec-status-${i}"></div>
+          <div class="exec-info">
+            <div class="exec-fn-name">${f.name}</div>
+            <div class="exec-detail" id="exec-detail-${i}">Queued</div>
+          </div>
+          <div class="exec-timing" id="exec-time-${i}">—</div>
+          <div class="exec-expand" onclick="toggleCode(${i})">↓</div>
+        </div>
+        <div class="code-preview" id="code-preview-${i}">
+          <div class="code-preview-header">
+            <span>${f.name}.clj</span>
+            <span>${f.tests} tests</span>
+          </div>
+          <div class="code-preview-body" id="code-body-${i}"></div>
+        </div>
+      `).join('')}
+    </div>
+    <div class="test-results-summary" id="results-summary" style="display:none;">
+      <div class="result-stat">
+        <div class="result-stat-value" style="color: var(--green);" id="stat-pass">0</div>
+        <div class="result-stat-label">Passed</div>
+      </div>
+      <div class="result-stat">
+        <div class="result-stat-value" style="color: var(--red);" id="stat-fail">0</div>
+        <div class="result-stat-label">Failed</div>
+      </div>
+      <div class="result-stat">
+        <div class="result-stat-value" style="color: var(--text);" id="stat-total">0</div>
+        <div class="result-stat-label">Total</div>
+      </div>
+      <div class="result-stat">
+        <div class="result-stat-value" style="color: var(--accent);" id="stat-time">0s</div>
+        <div class="result-stat-label">Elapsed</div>
+      </div>
+    </div>
+    <div id="lineage-section" style="display:none;">
+      <div class="lineage-trace" style="margin-top: 16px;">
+        <div class="plan-section-title" style="margin-bottom: 8px;">Lineage Trace</div>
+        <div class="lineage-node"><span class="lineage-icon">📋</span><span class="lineage-path"><span>skill:sas-macro-resolver</span> → prompt_v1.md</span></div>
+        <div class="lineage-arrow-down">↓</div>
+        <div class="lineage-node"><span class="lineage-icon">🤖</span><span class="lineage-path"><span>sonnet-4.5</span> → resolve-macros.clj</span></div>
+        <div class="lineage-arrow-down">↓</div>
+        <div class="lineage-node"><span class="lineage-icon">✓</span><span class="lineage-path"><span>8/8 tests pass</span> → committed</span></div>
+      </div>
+    </div>
+    <div class="gate-actions" id="final-gate" style="display:none;">
+      <button class="btn btn-approve" onclick="commitAll()">✓ Commit All</button>
+      <button class="btn btn-reject" onclick="toast('Flagging for re-generation...')">✕ Flag Issues</button>
+      <button class="btn" onclick="toast('Opening in editor...')">Inspect</button>
+    </div>
+  `;
+
+  // Simulate execution
+  const codeSnippets = [
+    `<span class="kw">(defn</span> <span class="fn">tokenize-sas</span> [source-str]\n  <span class="comment">;; Split SAS source into classified tokens</span>\n  (<span class="kw">-&gt;&gt;</span> source-str\n       (re-seq #<span class="str">"\\w+|[;()=]|'[^']*'"</span>)\n       (map-indexed\n         (<span class="kw">fn</span> [i token]\n           {:type  (classify-token token)\n            :value token\n            :pos   i}))))`,
+    `<span class="kw">(defn</span> <span class="fn">resolve-macros</span> [tokens macro-env]\n  <span class="comment">;; Expand macros with depth limit</span>\n  (<span class="kw">letfn</span> [(expand [toks env depth]\n           (<span class="kw">when</span> (&gt; depth 50)\n             (<span class="kw">throw</span> (ex-info <span class="str">"Macro depth exceeded"</span>\n                     {:depth depth})))\n           (mapcat #(resolve-one % env depth) toks))]\n    (expand tokens macro-env 0)))`,
+    `<span class="kw">(defn</span> <span class="fn">parse-statements</span> [tokens]\n  <span class="comment">;; Group tokens into statement ASTs</span>\n  (<span class="kw">-&gt;&gt;</span> tokens\n       (partition-by #(= (:value %) <span class="str">";"</span>))\n       (remove #(= [{:value <span class="str">";"</span>}] %))\n       (map parse-single-statement)))`,
+    `<span class="kw">(defn</span> <span class="fn">extract-column-lineage</span> [ast]\n  <span class="comment">;; Walk AST for src→tgt column edges</span>\n  (<span class="kw">let</span> [walker (ast-zipper ast)]\n    (<span class="kw">loop</span> [loc walker edges []]\n      (<span class="kw">if</span> (z/end? loc)\n        edges\n        (<span class="kw">recur</span> (z/next loc)\n               (into edges\n                 (extract-edges (z/node loc))))))))`,
+    `<span class="kw">(defn</span> <span class="fn">build-lineage-graph</span> [edges]\n  <span class="comment">;; DAG from edges, cycle detection</span>\n  (<span class="kw">let</span> [nodes (into #{} (mapcat (juxt :src :tgt) edges))\n        graph {:nodes nodes\n               :edges (set edges)\n               :adj   (group-by :src edges)}]\n    (<span class="kw">when-let</span> [cycle (detect-cycle graph)]\n      (<span class="kw">throw</span> (ex-info <span class="str">"Cycle detected"</span> {:cycle cycle})))\n    graph))`,
+  ];
+
+  const times = [1.2, 2.1, 1.8, 2.4, 0.9];
+  const testCounts = [12, 8, 15, 10, 6];
+  let completed = 0;
+
+  functions.forEach((f, i) => {
+    setTimeout(() => {
+      const status = document.getElementById(`exec-status-${i}`);
+      const detail = document.getElementById(`exec-detail-${i}`);
+      status.className = 'exec-status running';
+      detail.textContent = 'Generating tests...';
+    }, i * 1600);
+
+    setTimeout(() => {
+      const detail = document.getElementById(`exec-detail-${i}`);
+      detail.textContent = 'Implementing...';
+    }, i * 1600 + 600);
+
+    setTimeout(() => {
+      const detail = document.getElementById(`exec-detail-${i}`);
+      detail.textContent = 'REPL validating...';
+    }, i * 1600 + 1000);
+
+    setTimeout(() => {
+      const status = document.getElementById(`exec-status-${i}`);
+      const detail = document.getElementById(`exec-detail-${i}`);
+      const time = document.getElementById(`exec-time-${i}`);
+      const codeBody = document.getElementById(`code-body-${i}`);
+
+      const pass = i !== 2; // make one show a failure for realism
+      status.className = `exec-status ${pass ? 'pass' : 'fail'}`;
+      detail.textContent = pass ? `${testCounts[i]}/${testCounts[i]} tests passed` : `13/${testCounts[i]} tests passed — 2 edge case failures`;
+      time.textContent = `${times[i]}s`;
+      codeBody.innerHTML = codeSnippets[i];
+
+      completed++;
+      if (completed === functions.length) {
+        setTimeout(() => {
+          document.getElementById('results-summary').style.display = 'grid';
+          document.getElementById('stat-pass').textContent = '49';
+          document.getElementById('stat-fail').textContent = '2';
+          document.getElementById('stat-total').textContent = '51';
+          document.getElementById('stat-time').textContent = '8.4s';
+          document.getElementById('lineage-section').style.display = 'block';
+          document.getElementById('final-gate').style.display = 'flex';
+          updateStatus('review results');
+        }, 400);
+      }
+    }, i * 1600 + 1400);
+  });
+}
+
+function toggleCode(i) {
+  const el = document.getElementById(`code-preview-${i}`);
+  el.classList.toggle('visible');
+}
+
+function commitAll() {
+  toast('All functions committed to lineage.parser namespace');
+  updateStatus('committed ✓');
+  document.getElementById('final-gate').innerHTML = `
+    <div style="color: var(--green); font-size: 11px; display: flex; align-items: center; gap: 8px;">
+      <div class="exec-status pass"></div>
+      Committed to lineage.parser — lineage trace saved
+    </div>
+  `;
+}
+
+// === INIT ===
+document.getElementById('task-input').addEventListener('input', (e) => {
+  document.getElementById('char-count').textContent = `${e.target.value.length} chars`;
+});
+
+renderTagCloud();
+renderSkills();
+</script>
+</body>
+</html>

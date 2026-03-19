@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CoT Agent Control — LineageQ</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0a;
+    --surface: #111111;
+    --surface-2: #1a1a1a;
+    --surface-3: #222222;
+    --border: #2a2a2a;
+    --border-active: #444;
+    --text: #e8e8e8;
+    --text-dim: #888;
+    --text-muted: #555;
+    --accent: #ff6b2b;
+    --accent-dim: rgba(255,107,43,0.15);
+    --green: #2dd4a0;
+    --green-dim: rgba(45,212,160,0.12);
+    --yellow: #fbbf24;
+    --yellow-dim: rgba(251,191,36,0.12);
+    --red: #f87171;
+    --red-dim: rgba(248,113,113,0.12);
+    --blue: #60a5fa;
+    --blue-dim: rgba(96,165,250,0.12);
+    --purple: #a78bfa;
+    --purple-dim: rgba(167,139,250,0.12);
+    --cyan: #22d3ee;
+    --cyan-dim: rgba(34,211,238,0.12);
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+    --radius: 4px;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    overflow-x: hidden;
+  }
+
+  /* ── TOPBAR ── */
+  .topbar {
+    height: 48px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 16px; }
+  .logo {
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+  .logo span { color: var(--text-dim); font-weight: 400; }
+  .breadcrumb { color: var(--text-muted); font-size: 11px; }
+  .breadcrumb em { color: var(--text-dim); font-style: normal; }
+
+  .topbar-right { display: flex; align-items: center; gap: 12px; }
+  .sprint-badge {
+    background: var(--accent-dim);
+    color: var(--accent);
+    padding: 4px 10px;
+    border-radius: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+  .clock { color: var(--text-muted); font-size: 11px; }
+
+  /* ── TAB BAR ── */
+  .tab-bar {
+    display: flex;
+    gap: 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+  }
+  .tab {
+    padding: 10px 16px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--text-muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    font-weight: 500;
+  }
+  .tab:hover { color: var(--text-dim); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ── MAIN LAYOUT ── */
+  .main { display: flex; height: calc(100vh - 89px); }
+
+  .sidebar {
+    width: 260px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+
+  .content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+  }
+
+  /* ── SIDEBAR ── */
+  .sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
+  .sidebar-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+    font-weight: 600;
+  }
+
+  .agent-list { display: flex; flex-direction: column; gap: 4px; }
+
+  .agent-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: background 0.1s;
+    position: relative;
+  }
+  .agent-item:hover { background: var(--surface-2); }
+  .agent-item.selected { background: var(--surface-3); }
+  .agent-item.selected::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 4px; bottom: 4px;
+    width: 2px;
+    background: var(--accent);
+    border-radius: 1px;
+  }
+
+  .agent-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .agent-info { flex: 1; min-width: 0; }
+  .agent-name { font-size: 12px; font-weight: 500; color: var(--text); }
+  .agent-role { font-size: 10px; color: var(--text-muted); }
+
+  .agent-status {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .agent-status.running { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .agent-status.idle { background: var(--yellow); }
+  .agent-status.blocked { background: var(--red); animation: pulse-red 1.5s infinite; }
+  .agent-status.queued { background: var(--text-muted); }
+
+  @keyframes pulse-red {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* ── METRICS ROW ── */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  .metric-card::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .metric-card.mc-accent::after { background: var(--accent); }
+  .metric-card.mc-green::after { background: var(--green); }
+  .metric-card.mc-yellow::after { background: var(--yellow); }
+  .metric-card.mc-red::after { background: var(--red); }
+  .metric-card.mc-blue::after { background: var(--blue); }
+
+  .metric-label { font-size: 9px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text-muted); margin-bottom: 6px; }
+  .metric-value { font-size: 26px; font-weight: 700; letter-spacing: -1px; }
+  .metric-sub { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+
+  /* ── TAB PANELS ── */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── CHAIN BOARD ── */
+  .chain-board { display: flex; flex-direction: column; gap: 16px; }
+
+  .chain-row {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .chain-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .chain-header:hover { background: var(--surface-2); }
+  .chain-id { font-weight: 600; font-size: 12px; color: var(--accent); }
+  .chain-meta { display: flex; align-items: center; gap: 16px; }
+  .chain-meta span { font-size: 10px; color: var(--text-muted); }
+
+  .chain-steps {
+    display: flex;
+    align-items: stretch;
+    padding: 16px;
+    gap: 0;
+    overflow-x: auto;
+  }
+
+  .step-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 120px;
+    position: relative;
+  }
+
+  .step-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    width: 110px;
+    text-align: center;
+    position: relative;
+    transition: border-color 0.15s;
+  }
+  .step-box:hover { border-color: var(--border-active); }
+  .step-box.completed { border-color: var(--green); }
+  .step-box.running { border-color: var(--accent); border-style: dashed; animation: dash-spin 8s linear infinite; }
+  .step-box.failed { border-color: var(--red); }
+  .step-box.pending { border-color: var(--border); opacity: 0.5; }
+
+  @keyframes dash-spin {
+    to { border-color: var(--yellow); }
+  }
+
+  .step-agent { font-size: 9px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin-bottom: 4px; }
+  .step-name { font-size: 11px; font-weight: 500; margin-bottom: 6px; color: var(--text); }
+  .step-constraint {
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 2px;
+    display: inline-block;
+    margin-bottom: 4px;
+  }
+  .step-constraint.pre { background: var(--blue-dim); color: var(--blue); }
+  .step-constraint.post { background: var(--green-dim); color: var(--green); }
+  .step-constraint.inv { background: var(--purple-dim); color: var(--purple); }
+
+  .step-confidence {
+    font-size: 10px;
+    font-weight: 600;
+    margin-top: 4px;
+  }
+  .conf-high { color: var(--green); }
+  .conf-med { color: var(--yellow); }
+  .conf-low { color: var(--red); }
+
+  .step-arrow {
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+    color: var(--text-muted);
+    font-size: 16px;
+    align-self: center;
+  }
+  .step-arrow.completed { color: var(--green); }
+
+  /* ── SPRINT KANBAN ── */
+  .kanban { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .kanban-col {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    min-height: 400px;
+  }
+  .kanban-col-header {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .kanban-col-title { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
+  .kanban-col-count {
+    font-size: 10px;
+    background: var(--surface-3);
+    padding: 2px 7px;
+    border-radius: 2px;
+    color: var(--text-dim);
+  }
+  .kanban-cards { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  .kanban-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .kanban-card:hover { border-color: var(--border-active); transform: translateY(-1px); }
+  .kanban-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .kanban-card-id { font-size: 10px; color: var(--accent); font-weight: 500; }
+  .kanban-card-agent {
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 2px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .kanban-card-title { font-size: 11px; font-weight: 500; margin-bottom: 6px; line-height: 1.4; }
+  .kanban-card-bottom { display: flex; align-items: center; justify-content: space-between; }
+  .kanban-card-chain { font-size: 9px; color: var(--text-muted); }
+  .kanban-card-conf { font-size: 10px; font-weight: 600; }
+
+  /* ── BAYESIAN PANEL ── */
+  .bayes-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .bayes-col {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .bayes-col-header {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    font-weight: 600;
+  }
+  .bayes-col-header.skills { color: var(--cyan); }
+  .bayes-col-header.problems { color: var(--yellow); }
+  .bayes-col-header.solutions { color: var(--green); }
+
+  .bayes-items { padding: 8px; }
+  .bayes-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bayes-item:last-child { border-bottom: none; }
+  .bayes-item-top { display: flex; justify-content: space-between; align-items: center; }
+  .bayes-item-name { font-size: 12px; font-weight: 500; }
+  .bayes-item-prob { font-size: 12px; font-weight: 700; }
+
+  .prob-bar {
+    height: 4px;
+    background: var(--surface-3);
+    border-radius: 2px;
+    overflow: hidden;
+    position: relative;
+  }
+  .prob-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.5s ease;
+  }
+  .bayes-item-meta { font-size: 9px; color: var(--text-muted); display: flex; justify-content: space-between; }
+
+  /* ── SEXPR VIEWER ── */
+  .sexpr-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-top: 16px;
+  }
+  .sexpr-title {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+    font-weight: 600;
+  }
+  .sexpr-code {
+    font-size: 12px;
+    line-height: 1.8;
+    color: var(--text-dim);
+    white-space: pre;
+    overflow-x: auto;
+  }
+  .sexpr-code .paren { color: var(--text-muted); }
+  .sexpr-code .fn { color: var(--accent); font-weight: 600; }
+  .sexpr-code .agent { color: var(--cyan); }
+  .sexpr-code .constraint { color: var(--purple); }
+  .sexpr-code .skill { color: var(--green); }
+  .sexpr-code .prob { color: var(--yellow); }
+  .sexpr-code .comment { color: #444; font-style: italic; }
+
+  /* ── AGENT DETAIL SIDEBAR (right) ── */
+  .detail-panel {
+    width: 300px;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    flex-shrink: 0;
+    overflow-y: auto;
+    display: none;
+  }
+  .detail-panel.open { display: block; }
+  .detail-header {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .detail-close {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 16px;
+    background: none;
+    border: none;
+    font-family: var(--mono);
+  }
+  .detail-close:hover { color: var(--text); }
+  .detail-body { padding: 16px; }
+  .detail-section { margin-bottom: 16px; }
+  .detail-section-title {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    font-weight: 600;
+  }
+  .detail-stat {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    font-size: 11px;
+    border-bottom: 1px solid var(--border);
+  }
+  .detail-stat:last-child { border-bottom: none; }
+  .detail-stat-label { color: var(--text-dim); }
+  .detail-stat-value { font-weight: 600; }
+
+  .log-entries { display: flex; flex-direction: column; gap: 4px; }
+  .log-entry {
+    font-size: 10px;
+    padding: 6px 8px;
+    background: var(--surface-2);
+    border-radius: 2px;
+    color: var(--text-dim);
+    line-height: 1.4;
+  }
+  .log-entry .ts { color: var(--text-muted); margin-right: 6px; }
+  .log-entry.error { border-left: 2px solid var(--red); }
+  .log-entry.success { border-left: 2px solid var(--green); }
+  .log-entry.info { border-left: 2px solid var(--blue); }
+
+  /* ── SCROLL ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border-active); }
+
+  /* ── ANIMATION ── */
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .animate-in { animation: fade-in 0.25s ease both; }
+
+  .tag-running { background: var(--accent-dim); color: var(--accent); }
+  .tag-idle { background: var(--yellow-dim); color: var(--yellow); }
+  .tag-blocked { background: var(--red-dim); color: var(--red); }
+  .tag-done { background: var(--green-dim); color: var(--green); }
+
+  /* ── WORKFLOW STATE MACHINE ── */
+  .state-machine {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 16px;
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 16px;
+  }
+  .state-node {
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-size: 10px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+  .state-node.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+  .state-arrow { color: var(--text-muted); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<!-- ═══ TOPBAR ═══ -->
+<div class="topbar">
+  <div class="topbar-left">
+    <div class="logo">CoT<span>.ctrl</span></div>
+    <div class="breadcrumb">lineageq / <em>sprint-07</em></div>
+  </div>
+  <div class="topbar-right">
+    <div class="sprint-badge">SPRINT 07 · DAY 3/14</div>
+    <div class="clock" id="clock"></div>
+  </div>
+</div>
+
+<!-- ═══ TAB BAR ═══ -->
+<div class="tab-bar">
+  <div class="tab active" data-tab="chains">Chains</div>
+  <div class="tab" data-tab="sprint">Sprint Board</div>
+  <div class="tab" data-tab="bayes">Bayesian State</div>
+  <div class="tab" data-tab="sexpr">S-Expr View</div>
+</div>
+
+<!-- ═══ MAIN ═══ -->
+<div class="main">
+
+  <!-- ── LEFT SIDEBAR: AGENTS ── -->
+  <div class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">AI Agent Fleet</div>
+      <div class="agent-list" id="agentList"></div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Fleet Health</div>
+      <div style="padding: 4px 0;">
+        <div class="detail-stat"><span class="detail-stat-label">Uptime</span><span class="detail-stat-value" style="color:var(--green)">99.7%</span></div>
+        <div class="detail-stat"><span class="detail-stat-label">Chains/hr</span><span class="detail-stat-value">12.4</span></div>
+        <div class="detail-stat"><span class="detail-stat-label">Avg conf</span><span class="detail-stat-value" style="color:var(--yellow)">0.74</span></div>
+        <div class="detail-stat"><span class="detail-stat-label">Errors (24h)</span><span class="detail-stat-value" style="color:var(--red)">3</span></div>
+        <div class="detail-stat"><span class="detail-stat-label">Cost (24h)</span><span class="detail-stat-value">$4.21</span></div>
+      </div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">State Machine</div>
+      <div style="display:flex; flex-direction:column; gap:4px; font-size:10px;">
+        <div style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;background:var(--text-muted);border-radius:1px;display:inline-block;"></span> hypothesized</div>
+        <div style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;background:var(--blue);border-radius:1px;display:inline-block;"></span> tested</div>
+        <div style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;background:var(--green);border-radius:1px;display:inline-block;"></span> validated</div>
+        <div style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;background:var(--cyan);border-radius:1px;display:inline-block;"></span> evolved</div>
+        <div style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;background:var(--red);border-radius:1px;display:inline-block;"></span> deprecated</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── CONTENT ── -->
+  <div class="content">
+    <!-- METRICS ROW -->
+    <div class="metrics-row">
+      <div class="metric-card mc-accent">
+        <div class="metric-label">Active Chains</div>
+        <div class="metric-value">7</div>
+        <div class="metric-sub">3 converging</div>
+      </div>
+      <div class="metric-card mc-green">
+        <div class="metric-label">Completed</div>
+        <div class="metric-value">34</div>
+        <div class="metric-sub">this sprint</div>
+      </div>
+      <div class="metric-card mc-yellow">
+        <div class="metric-label">Avg Confidence</div>
+        <div class="metric-value">0.74</div>
+        <div class="metric-sub">↑ 0.08 from S06</div>
+      </div>
+      <div class="metric-card mc-red">
+        <div class="metric-label">Blocked Steps</div>
+        <div class="metric-value">2</div>
+        <div class="metric-sub">constraint violations</div>
+      </div>
+      <div class="metric-card mc-blue">
+        <div class="metric-label">Skills Evolved</div>
+        <div class="metric-value">5</div>
+        <div class="metric-sub">3 new hypotheses</div>
+      </div>
+    </div>
+
+    <!-- ═══ PANEL: CHAINS ═══ -->
+    <div class="panel active" id="panel-chains">
+      <div class="state-machine">
+        <div class="state-node">queued</div>
+        <div class="state-arrow">→</div>
+        <div class="state-node active">decomposing</div>
+        <div class="state-arrow">→</div>
+        <div class="state-node">executing</div>
+        <div class="state-arrow">→</div>
+        <div class="state-node">validating</div>
+        <div class="state-arrow">→</div>
+        <div class="state-node">converged</div>
+        <div class="state-arrow">|</div>
+        <div class="state-node" style="border-color:var(--red);color:var(--red);">diverged</div>
+      </div>
+      <div class="chain-board" id="chainBoard"></div>
+    </div>
+
+    <!-- ═══ PANEL: SPRINT ═══ -->
+    <div class="panel" id="panel-sprint">
+      <div class="kanban" id="kanban"></div>
+    </div>
+
+    <!-- ═══ PANEL: BAYES ═══ -->
+    <div class="panel" id="panel-bayes">
+      <div class="bayes-grid" id="bayesGrid"></div>
+    </div>
+
+    <!-- ═══ PANEL: SEXPR ═══ -->
+    <div class="panel" id="panel-sexpr">
+      <div class="sexpr-panel">
+        <div class="sexpr-title">Active Chain AST · chain-042</div>
+        <div class="sexpr-code" id="sexprCode"></div>
+      </div>
+      <div class="sexpr-panel" style="margin-top:12px;">
+        <div class="sexpr-title">Composed Chain Template · snowflake-lineage</div>
+        <div class="sexpr-code" id="sexprTemplate"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── RIGHT DETAIL PANEL ── -->
+  <div class="detail-panel" id="detailPanel">
+    <div class="detail-header">
+      <span id="detailTitle" style="font-weight:600;font-size:13px;">Agent Detail</span>
+      <button class="detail-close" onclick="closeDetail()">×</button>
+    </div>
+    <div class="detail-body" id="detailBody"></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// DATA MODEL
+// ═══════════════════════════════════════════════════════
+
+const agents = [
+  { id: 'planner', name: 'Planner', role: 'Chain Decomposer', status: 'running', color: 'var(--accent)', icon: '⟐',
+    stats: { chainsPlanned: 41, avgDepth: 4.2, successRate: '87%' },
+    log: [
+      { ts: '14:32', msg: 'Decomposed chain-048 into 5 steps', type: 'success' },
+      { ts: '14:28', msg: 'Constraint conflict in chain-047 preconditions', type: 'error' },
+      { ts: '14:15', msg: 'Queued chain-049 for snowflake-dbt-lineage', type: 'info' },
+    ]
+  },
+  { id: 'coder', name: 'Coder', role: 'Implementation', status: 'running', color: 'var(--green)', icon: '⟁',
+    stats: { stepsCompleted: 89, linesGenerated: '4.2k', testsPassed: '94%' },
+    log: [
+      { ts: '14:33', msg: 'Implementing step 3/5 of chain-042', type: 'info' },
+      { ts: '14:20', msg: 'Generated SQL lineage extractor for Snowflake', type: 'success' },
+    ]
+  },
+  { id: 'reviewer', name: 'Reviewer', role: 'Constraint Validator', status: 'idle', color: 'var(--blue)', icon: '⟡',
+    stats: { reviewed: 67, rejected: 8, constraintsCaught: 12 },
+    log: [
+      { ts: '14:25', msg: 'Approved chain-041 postconditions', type: 'success' },
+      { ts: '14:10', msg: 'Awaiting coder output for chain-042', type: 'info' },
+    ]
+  },
+  { id: 'tester', name: 'Tester', role: 'Z3 Solver / Property', status: 'running', color: 'var(--purple)', icon: '⟐',
+    stats: { testsRun: 203, z3Proofs: 45, coverage: '91%' },
+    log: [
+      { ts: '14:31', msg: 'Z3: Verified chain-040 invariant holds', type: 'success' },
+      { ts: '14:22', msg: 'Property test failed: lineage transitivity', type: 'error' },
+    ]
+  },
+  { id: 'evolver', name: 'Evolver', role: 'Bayesian Updater', status: 'idle', color: 'var(--cyan)', icon: '⟲',
+    stats: { priorUpdates: 34, skillsEvolved: 5, posteriorDrift: '0.12' },
+    log: [
+      { ts: '14:18', msg: 'Updated P(sql-parse) 0.71 → 0.79', type: 'success' },
+      { ts: '14:05', msg: 'Deprecated skill: sas-legacy-macro', type: 'info' },
+    ]
+  },
+  { id: 'orchestrator', name: 'Orchestrator', role: 'Chain Scheduler', status: 'running', color: 'var(--yellow)', icon: '⟴',
+    stats: { chainsQueued: 3, chainsActive: 7, throughput: '12.4/hr' },
+    log: [
+      { ts: '14:34', msg: 'Prioritized chain-048: high confidence path', type: 'info' },
+      { ts: '14:30', msg: 'Blocked chain-045: waiting on reviewer', type: 'error' },
+    ]
+  },
+];
+
+const chains = [
+  {
+    id: 'chain-042', goal: 'Snowflake DDL → lineage graph', status: 'executing', confidence: 0.82,
+    steps: [
+      { agent: 'planner', name: 'Decompose DDL', constraint: 'pre', constraintLabel: 'valid SQL', status: 'completed', confidence: 0.95 },
+      { agent: 'coder', name: 'Parse AST', constraint: 'inv', constraintLabel: 'tree valid', status: 'completed', confidence: 0.88 },
+      { agent: 'coder', name: 'Extract refs', constraint: 'post', constraintLabel: 'no orphans', status: 'running', confidence: 0.72 },
+      { agent: 'tester', name: 'Z3 verify', constraint: 'inv', constraintLabel: 'transitivity', status: 'pending', confidence: null },
+      { agent: 'reviewer', name: 'Validate graph', constraint: 'post', constraintLabel: '99.9% correct', status: 'pending', confidence: null },
+    ]
+  },
+  {
+    id: 'chain-045', goal: 'dbt model → dependency tree', status: 'blocked', confidence: 0.61,
+    steps: [
+      { agent: 'planner', name: 'Parse manifest', constraint: 'pre', constraintLabel: 'valid JSON', status: 'completed', confidence: 0.97 },
+      { agent: 'coder', name: 'Resolve refs', constraint: 'inv', constraintLabel: 'no cycles', status: 'completed', confidence: 0.78 },
+      { agent: 'coder', name: 'Build tree', constraint: 'post', constraintLabel: 'connected', status: 'failed', confidence: 0.31 },
+      { agent: 'reviewer', name: 'Gap analysis', constraint: 'post', constraintLabel: 'complete', status: 'pending', confidence: null },
+    ]
+  },
+  {
+    id: 'chain-048', goal: 'Informatica → Snowflake migration plan', status: 'decomposing', confidence: 0.55,
+    steps: [
+      { agent: 'planner', name: 'Map sources', constraint: 'pre', constraintLabel: 'catalog exists', status: 'running', confidence: 0.55 },
+      { agent: 'coder', name: 'Generate DDL', constraint: 'post', constraintLabel: 'syntax valid', status: 'pending', confidence: null },
+      { agent: 'tester', name: 'Diff check', constraint: 'inv', constraintLabel: 'semantic eq', status: 'pending', confidence: null },
+    ]
+  }
+];
+
+const kanbanData = {
+  queued: [
+    { id: 'COT-089', title: 'Parse Oracle ODI XML metadata', agent: 'coder', chain: 'chain-049', conf: null },
+    { id: 'COT-090', title: 'Decompose Teradata BTEQ chains', agent: 'planner', chain: 'chain-050', conf: null },
+  ],
+  active: [
+    { id: 'COT-082', title: 'Extract Snowflake column refs', agent: 'coder', chain: 'chain-042', conf: 0.72 },
+    { id: 'COT-085', title: 'Map Informatica source catalogs', agent: 'planner', chain: 'chain-048', conf: 0.55 },
+    { id: 'COT-086', title: 'Z3 proof: lineage transitivity', agent: 'tester', chain: 'chain-042', conf: 0.68 },
+  ],
+  review: [
+    { id: 'COT-078', title: 'dbt ref resolution output', agent: 'reviewer', chain: 'chain-045', conf: 0.61 },
+  ],
+  done: [
+    { id: 'COT-075', title: 'Snowflake DDL parser v2', agent: 'coder', chain: 'chain-042', conf: 0.95 },
+    { id: 'COT-076', title: 'AST node type validation', agent: 'tester', chain: 'chain-042', conf: 0.88 },
+    { id: 'COT-070', title: 'SAS macro lineage extraction', agent: 'coder', chain: 'chain-038', conf: 0.91 },
+    { id: 'COT-071', title: 'Bayesian update: sql-parse skill', agent: 'evolver', chain: 'chain-040', conf: 0.79 },
+  ]
+};
+
+const bayesData = {
+  skills: [
+    { name: 'sql-parse', prob: 0.79, prior: 0.71, state: 'evolved', evidence: '12 chains' },
+    { name: 'dbt-resolve', prob: 0.64, prior: 0.58, state: 'tested', evidence: '5 chains' },
+    { name: 'lineage-graph', prob: 0.72, prior: 0.65, state: 'validated', evidence: '8 chains' },
+    { name: 'informatica-map', prob: 0.45, prior: 0.40, state: 'hypothesized', evidence: '2 chains' },
+    { name: 'sas-macro', prob: 0.88, prior: 0.85, state: 'evolved', evidence: '20 chains' },
+    { name: 'z3-verify', prob: 0.71, prior: 0.60, state: 'validated', evidence: '6 chains' },
+  ],
+  problems: [
+    { name: 'cycle-detection', prob: 0.82, prior: 0.75, state: 'validated', evidence: 'chain-045' },
+    { name: 'orphan-columns', prob: 0.68, prior: 0.55, state: 'tested', evidence: 'chain-042' },
+    { name: 'semantic-equiv', prob: 0.35, prior: 0.30, state: 'hypothesized', evidence: 'chain-048' },
+    { name: 'cross-db-join', prob: 0.52, prior: 0.48, state: 'tested', evidence: 'chain-039' },
+  ],
+  solutions: [
+    { name: 'catamorphism-fold', prob: 0.85, prior: 0.78, state: 'evolved', evidence: '15 chains' },
+    { name: 'graph-contraction', prob: 0.71, prior: 0.62, state: 'validated', evidence: '7 chains' },
+    { name: 'applicative-merge', prob: 0.58, prior: 0.50, state: 'tested', evidence: '4 chains' },
+    { name: 'z3-smt-proof', prob: 0.67, prior: 0.55, state: 'validated', evidence: '6 chains' },
+  ]
+};
+
+// ═══════════════════════════════════════════════════════
+// RENDERERS
+// ═══════════════════════════════════════════════════════
+
+function renderAgents() {
+  const list = document.getElementById('agentList');
+  list.innerHTML = agents.map((a, i) => `
+    <div class="agent-item ${i === 0 ? 'selected' : ''}" onclick="selectAgent('${a.id}')" data-agent="${a.id}">
+      <div class="agent-icon" style="background:${a.color}22;color:${a.color}">${a.icon}</div>
+      <div class="agent-info">
+        <div class="agent-name">${a.name}</div>
+        <div class="agent-role">${a.role}</div>
+      </div>
+      <div class="agent-status ${a.status}"></div>
+    </div>
+  `).join('');
+}
+
+function selectAgent(id) {
+  document.querySelectorAll('.agent-item').forEach(el => el.classList.remove('selected'));
+  document.querySelector(`[data-agent="${id}"]`).classList.add('selected');
+
+  const agent = agents.find(a => a.id === id);
+  const panel = document.getElementById('detailPanel');
+  const body = document.getElementById('detailBody');
+  document.getElementById('detailTitle').textContent = agent.name + ' · ' + agent.role;
+
+  body.innerHTML = `
+    <div class="detail-section">
+      <div class="detail-section-title">Status</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+        <div class="agent-status ${agent.status}"></div>
+        <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">${agent.status}</span>
+      </div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Stats</div>
+      ${Object.entries(agent.stats).map(([k,v]) => `
+        <div class="detail-stat">
+          <span class="detail-stat-label">${k.replace(/([A-Z])/g, ' $1').toLowerCase()}</span>
+          <span class="detail-stat-value">${v}</span>
+        </div>
+      `).join('')}
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Recent Log</div>
+      <div class="log-entries">
+        ${agent.log.map(l => `
+          <div class="log-entry ${l.type}">
+            <span class="ts">${l.ts}</span>${l.msg}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+
+  panel.classList.add('open');
+}
+
+function closeDetail() {
+  document.getElementById('detailPanel').classList.remove('open');
+}
+
+function renderChains() {
+  const board = document.getElementById('chainBoard');
+  board.innerHTML = chains.map(c => `
+    <div class="chain-row animate-in">
+      <div class="chain-header">
+        <div>
+          <span class="chain-id">${c.id}</span>
+          <span style="color:var(--text-dim);margin-left:10px;font-size:11px;">${c.goal}</span>
+        </div>
+        <div class="chain-meta">
+          <span class="step-constraint ${c.status === 'blocked' ? '' : ''}" style="background:${
+            c.status === 'executing' ? 'var(--accent-dim)' : c.status === 'blocked' ? 'var(--red-dim)' : 'var(--yellow-dim)'
+          };color:${
+            c.status === 'executing' ? 'var(--accent)' : c.status === 'blocked' ? 'var(--red)' : 'var(--yellow)'
+          };padding:3px 8px;border-radius:2px;font-size:9px;font-weight:600;text-transform:uppercase;">${c.status}</span>
+          <span>conf: <b style="color:${c.confidence > 0.7 ? 'var(--green)' : c.confidence > 0.5 ? 'var(--yellow)' : 'var(--red)'}">${c.confidence.toFixed(2)}</b></span>
+          <span>${c.steps.length} steps</span>
+        </div>
+      </div>
+      <div class="chain-steps">
+        ${c.steps.map((s, i) => `
+          ${i > 0 ? `<div class="step-arrow ${s.status === 'completed' ? 'completed' : ''}">${s.status === 'completed' || c.steps[i-1].status === 'completed' ? '━▶' : '╌▶'}</div>` : ''}
+          <div class="step-node">
+            <div class="step-box ${s.status}">
+              <div class="step-agent">${s.agent}</div>
+              <div class="step-name">${s.name}</div>
+              <div class="step-constraint ${s.constraint}">${s.constraint}:${s.constraintLabel}</div>
+              ${s.confidence !== null
+                ? `<div class="step-confidence ${s.confidence > 0.8 ? 'conf-high' : s.confidence > 0.5 ? 'conf-med' : 'conf-low'}">${s.confidence.toFixed(2)}</div>`
+                : '<div class="step-confidence" style="color:var(--text-muted)">—</div>'
+              }
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderKanban() {
+  const cols = [
+    { key: 'queued', title: 'Queued', color: 'var(--text-muted)' },
+    { key: 'active', title: 'Active', color: 'var(--accent)' },
+    { key: 'review', title: 'In Review', color: 'var(--blue)' },
+    { key: 'done', title: 'Done', color: 'var(--green)' },
+  ];
+
+  document.getElementById('kanban').innerHTML = cols.map(col => {
+    const items = kanbanData[col.key];
+    const agentColors = { planner: 'var(--accent)', coder: 'var(--green)', reviewer: 'var(--blue)', tester: 'var(--purple)', evolver: 'var(--cyan)', orchestrator: 'var(--yellow)' };
+    return `
+      <div class="kanban-col">
+        <div class="kanban-col-header">
+          <span class="kanban-col-title" style="color:${col.color}">${col.title}</span>
+          <span class="kanban-col-count">${items.length}</span>
+        </div>
+        <div class="kanban-cards">
+          ${items.map(item => {
+            const ac = agentColors[item.agent] || 'var(--text-dim)';
+            return `
+              <div class="kanban-card">
+                <div class="kanban-card-top">
+                  <span class="kanban-card-id">${item.id}</span>
+                  <span class="kanban-card-agent" style="background:${ac}18;color:${ac}">${item.agent}</span>
+                </div>
+                <div class="kanban-card-title">${item.title}</div>
+                <div class="kanban-card-bottom">
+                  <span class="kanban-card-chain">${item.chain}</span>
+                  ${item.conf !== null
+                    ? `<span class="kanban-card-conf ${item.conf > 0.8 ? 'conf-high' : item.conf > 0.5 ? 'conf-med' : 'conf-low'}">${item.conf.toFixed(2)}</span>`
+                    : '<span class="kanban-card-conf" style="color:var(--text-muted)">—</span>'
+                  }
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderBayes() {
+  const sections = [
+    { key: 'skills', label: 'Skills', color: 'var(--cyan)', cls: 'skills' },
+    { key: 'problems', label: 'Problems', color: 'var(--yellow)', cls: 'problems' },
+    { key: 'solutions', label: 'Solutions', color: 'var(--green)', cls: 'solutions' },
+  ];
+
+  document.getElementById('bayesGrid').innerHTML = sections.map(sec => `
+    <div class="bayes-col">
+      <div class="bayes-col-header ${sec.cls}">${sec.label} · P(θ|evidence)</div>
+      <div class="bayes-items">
+        ${bayesData[sec.key].map(item => {
+          const delta = item.prob - item.prior;
+          const deltaStr = delta >= 0 ? `+${delta.toFixed(2)}` : delta.toFixed(2);
+          return `
+            <div class="bayes-item">
+              <div class="bayes-item-top">
+                <span class="bayes-item-name">${item.name}</span>
+                <span class="bayes-item-prob" style="color:${sec.color}">${item.prob.toFixed(2)}</span>
+              </div>
+              <div class="prob-bar">
+                <div class="prob-bar-fill" style="width:${item.prob * 100}%;background:${sec.color}"></div>
+              </div>
+              <div class="bayes-item-meta">
+                <span>prior ${item.prior.toFixed(2)} → <b style="color:${delta >= 0 ? 'var(--green)' : 'var(--red)'}">${deltaStr}</b></span>
+                <span style="text-transform:uppercase;letter-spacing:0.5px;">${item.state}</span>
+              </div>
+              <div class="bayes-item-meta"><span>evidence: ${item.evidence}</span></div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderSexpr() {
+  document.getElementById('sexprCode').innerHTML =
+`<span class="comment">;; chain-042: Snowflake DDL → lineage graph</span>
+<span class="paren">(</span><span class="fn">chain</span> <span class="prob">:id</span> "chain-042"
+  <span class="prob">:confidence</span> 0.82
+  <span class="prob">:goal</span> "snowflake-ddl→lineage"
+
+  <span class="paren">(</span><span class="fn">step</span> <span class="agent">:agent</span> planner
+    <span class="constraint">:pre</span> <span class="paren">(</span>valid-sql? input<span class="paren">)</span>
+    <span class="paren">(</span><span class="fn">decompose</span> ddl-source
+      <span class="paren">(</span><span class="fn">extract-tables</span> <span class="paren">(</span><span class="fn">parse</span> input<span class="paren">))</span><span class="paren">)</span><span class="paren">)</span>
+
+  <span class="paren">(</span><span class="fn">step</span> <span class="agent">:agent</span> coder
+    <span class="constraint">:inv</span> <span class="paren">(</span>valid-ast? tree<span class="paren">)</span>
+    <span class="paren">(</span><span class="fn">cata</span> <span class="skill">sql-parse</span>        <span class="comment">;; catamorphism fold</span>
+      <span class="paren">(</span><span class="fn">λ</span> <span class="paren">[</span>node<span class="paren">]</span>
+        <span class="paren">(</span><span class="fn">match</span> node
+          <span class="paren">(</span>:select-stmt <span class="paren">(</span><span class="fn">extract-refs</span> node<span class="paren">))</span>
+          <span class="paren">(</span>:join-clause  <span class="paren">(</span><span class="fn">link-tables</span> node<span class="paren">))</span>
+          <span class="paren">(</span>:cte-def      <span class="paren">(</span><span class="fn">register-alias</span> node<span class="paren">))</span><span class="paren">))</span><span class="paren">)</span><span class="paren">)</span>
+
+  <span class="paren">(</span><span class="fn">step</span> <span class="agent">:agent</span> tester
+    <span class="constraint">:inv</span> <span class="paren">(</span>transitive? lineage-graph<span class="paren">)</span>
+    <span class="paren">(</span><span class="fn">z3/prove</span>
+      <span class="paren">(</span><span class="fn">∀</span> <span class="paren">[</span>a b c<span class="paren">]</span>
+        <span class="paren">(</span><span class="fn">⟹</span> <span class="paren">(</span>∧ <span class="paren">(</span>depends a b<span class="paren">)</span> <span class="paren">(</span>depends b c<span class="paren">))</span>
+           <span class="paren">(</span>depends a c<span class="paren">))</span><span class="paren">)</span><span class="paren">)</span><span class="paren">)</span>
+
+  <span class="paren">(</span><span class="fn">step</span> <span class="agent">:agent</span> reviewer
+    <span class="constraint">:post</span> <span class="paren">(</span>≥ <span class="paren">(</span>correctness graph<span class="paren">)</span> 0.999<span class="paren">)</span>
+    <span class="paren">(</span><span class="fn">validate</span> lineage-graph
+      <span class="prob">:against</span> ground-truth<span class="paren">)</span><span class="paren">)</span><span class="paren">)</span>`;
+
+  document.getElementById('sexprTemplate').innerHTML =
+`<span class="comment">;; composable chain template — like dbt ref()</span>
+<span class="paren">(</span><span class="fn">defchain</span> snowflake-lineage
+  <span class="prob">:compose</span> <span class="paren">[</span>ddl-parse column-trace gap-analysis<span class="paren">]</span>
+  <span class="prob">:skills</span>  <span class="paren">[</span><span class="skill">sql-parse</span> <span class="skill">lineage-graph</span> <span class="skill">z3-verify</span><span class="paren">]</span>
+
+  <span class="paren">(</span><span class="fn">→</span> input
+    <span class="paren">(</span><span class="fn">ref</span> ddl-parse<span class="paren">)</span>          <span class="comment">;; dbt-style ref</span>
+    <span class="paren">(</span><span class="fn">ref</span> column-trace<span class="paren">)</span>
+    <span class="paren">(</span><span class="fn">ref</span> gap-analysis<span class="paren">)</span>
+    <span class="paren">(</span><span class="fn">evolve!</span> <span class="prob">:bayes</span>        <span class="comment">;; update posteriors</span>
+      <span class="paren">(</span><span class="fn">observe</span> result <span class="prob">:skills</span> skills<span class="paren">))</span><span class="paren">)</span><span class="paren">)</span>`;
+}
+
+// ═══════════════════════════════════════════════════════
+// TABS
+// ═══════════════════════════════════════════════════════
+
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('panel-' + tab.dataset.tab).classList.add('active');
+  });
+});
+
+// Clock
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ═══════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════
+renderAgents();
+renderChains();
+renderKanban();
+renderBayes();
+renderSexpr();
+
+// Auto-select first agent
+selectAgent('planner');
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+# Node.js
+node_modules/
+npm-debug.log
+package-lock.json
+yarn.lock
+.yarn/cache/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.coverage
+venv/
+env/
+
+# Claude Code
+.claude/**/*.log
+.claude/**/.cache/
+.claude/**/temp/
+.claude/history.jsonl
+.claude/debug/
+.claude/session-env/
+
+# OS
+.DS_Store
+Thumbs.db
+.env.local
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+.sublime-*
+
+# Project-specific
+config/claude/**/memory-backup-*/
+*.bak
+temp/

@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CoT Wiki + Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0e0e0e;--surface: #161616;--surface-2: #1e1e1e;--surface-3: #282828;
+  --border: #2a2a2a;--border-hover: #3a3a3a;--text: #e8e4de;--text-dim: #8a8680;
+  --text-muted: #5a5650;--accent: #ff6600;--accent-dim: #cc5200;
+  --accent-glow: rgba(255,102,0,0.08);--link: #ff8833;--link-hover: #ffaa66;
+  --backlink-bg: #1a1510;--tag-bg: #2a2015;--tag-text: #cc8844;
+  --radius: 3px;--mono: 'JetBrains Mono', monospace;--sans: 'DM Sans', sans-serif;
+  --green: #44cc66;--yellow: #ccaa22;--red: #cc4444;--blue: #4488cc;--purple: #9966cc;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);line-height:1.7;font-size:15px;min-height:100vh;overflow:hidden}
+.app{display:grid;grid-template-columns:240px 1fr;grid-template-rows:48px 1fr;height:100vh;overflow:hidden}
+.topbar{grid-column:1/-1;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:12px;z-index:100}
+.topbar-logo{font-family:var(--mono);font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);white-space:nowrap;display:flex;align-items:center;gap:8px;cursor:pointer}
+.topbar-logo::before{content:'';display:inline-block;width:7px;height:7px;background:var(--accent);border-radius:50%}
+.topbar-nav{display:flex;gap:2px;margin-left:16px}
+.topbar-nav-item{font-family:var(--mono);font-size:11px;font-weight:500;padding:6px 12px;border-radius:var(--radius);color:var(--text-dim);cursor:pointer;transition:all .15s;letter-spacing:.02em}
+.topbar-nav-item:hover{color:var(--text);background:var(--surface-2)}
+.topbar-nav-item.active{color:var(--accent);background:var(--accent-glow)}
+.topbar-search{flex:1;max-width:400px;position:relative;margin-left:auto}
+.topbar-search input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:5px 10px 5px 28px;color:var(--text);font-family:var(--mono);font-size:11px;outline:none;transition:border-color .2s}
+.topbar-search input:focus{border-color:var(--accent)}
+.topbar-search input::placeholder{color:var(--text-muted)}
+.topbar-search::before{content:'⌕';position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--text-muted);font-size:13px;pointer-events:none}
+.search-results{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);max-height:320px;overflow-y:auto;display:none;z-index:200;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.search-results.active{display:block}
+.sr-item{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);transition:background .15s}
+.sr-item:hover{background:var(--surface-2)}
+.sr-item:last-child{border-bottom:none}
+.sr-title{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--link)}
+.sr-snippet{font-size:11px;color:var(--text-muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar-actions{display:flex;align-items:center;gap:6px}
+.btn{font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.04em;padding:4px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface-2);color:var(--text-dim);cursor:pointer;transition:all .15s;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--text)}
+.btn-accent{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
+.btn-accent:hover{background:var(--link);border-color:var(--link);color:#000}
+.btn-sm{padding:3px 8px;font-size:9px}
+.btn-danger{border-color:var(--red);color:var(--red)}
+.btn-danger:hover{background:var(--red);color:#000}
+.btn:disabled{opacity:.35;pointer-events:none}
+.sidebar{background:var(--surface);border-right:1px solid var(--border);overflow-y:auto;height:calc(100vh - 48px)}
+.sidebar-section{padding:12px 0}
+.sidebar-heading{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);padding:0 14px;margin-bottom:4px}
+.sidebar-item{display:flex;align-items:center;gap:6px;padding:4px 14px;cursor:pointer;font-size:12px;color:var(--text-dim);transition:all .15s;border-left:2px solid transparent}
+.sidebar-item:hover{color:var(--text);background:var(--surface-2)}
+.sidebar-item.active{color:var(--accent);border-left-color:var(--accent);background:var(--accent-glow)}
+.sidebar-item .cnt{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--text-muted);background:var(--surface-3);padding:1px 5px;border-radius:2px}
+.sidebar-divider{height:1px;background:var(--border);margin:4px 14px}
+.main{overflow-y:auto;height:calc(100vh - 48px);padding:0}
+.main-inner{padding:28px 40px;max-width:1100px}
+.main-full{height:calc(100vh - 48px);overflow:hidden}
+.page-header{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.page-title{font-family:var(--mono);font-size:24px;font-weight:700;letter-spacing:-.02em;color:var(--text);margin-bottom:4px}
+.page-meta{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:10px;color:var(--text-muted);flex-wrap:wrap}
+.tag{font-family:var(--mono);font-size:9px;font-weight:500;letter-spacing:.04em;background:var(--tag-bg);color:var(--tag-text);padding:2px 7px;border-radius:2px;cursor:pointer;display:inline-block}
+.page-body{font-size:15px;line-height:1.8}
+.page-body p{margin-bottom:14px}
+.page-body h2{font-family:var(--mono);font-size:15px;font-weight:600;margin:28px 0 10px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+.page-body h3{font-family:var(--mono);font-size:13px;font-weight:600;margin:20px 0 6px;color:var(--text-dim)}
+.page-body code{font-family:var(--mono);font-size:12px;background:var(--surface-2);padding:2px 5px;border-radius:2px;color:var(--accent)}
+.page-body pre{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin:14px 0;overflow-x:auto;font-family:var(--mono);font-size:11px;line-height:1.6;color:var(--text-dim)}
+.page-body blockquote{border-left:3px solid var(--accent);padding:6px 14px;margin:14px 0;background:var(--accent-glow);color:var(--text-dim);font-style:italic}
+.wiki-link{color:var(--link);cursor:pointer;text-decoration:none;border-bottom:1px solid transparent;transition:all .15s}
+.wiki-link:hover{color:var(--link-hover);border-bottom-color:var(--link-hover)}
+.wiki-link.broken{color:var(--red);border-bottom:1px dashed var(--red)}
+.backlinks-section{margin-top:40px;padding-top:20px;border-top:1px solid var(--border)}
+.backlinks-heading{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.backlinks-heading::before{content:'←';color:var(--accent)}
+.backlink-card{background:var(--backlink-bg);border:1px solid var(--border);border-radius:var(--radius);padding:10px 14px;margin-bottom:6px;cursor:pointer;transition:all .15s}
+.backlink-card:hover{border-color:var(--accent);background:var(--surface-2)}
+.backlink-title{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--link);margin-bottom:2px}
+.backlink-excerpt{font-size:11px;color:var(--text-muted);line-height:1.5}
+.backlink-excerpt .hl{color:var(--accent);font-weight:500}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;user-select:none;white-space:nowrap}
+.tbl td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+.tbl tr{transition:background .1s}
+.tbl tr:hover{background:var(--surface-2)}
+.tbl .chk{width:30px}
+.tbl .chk input{accent-color:var(--accent)}
+.status-badge{font-family:var(--mono);font-size:10px;font-weight:600;padding:2px 8px;border-radius:2px;display:inline-block}
+.prio{font-family:var(--mono);font-size:10px;font-weight:600}
+.prio-critical{color:var(--red)}.prio-high{color:#ee7744}.prio-medium{color:var(--yellow)}.prio-low{color:var(--green)}
+.board{display:flex;gap:12px;overflow-x:auto;padding-bottom:16px;min-height:calc(100vh - 180px)}
+.board-col{min-width:240px;max-width:280px;flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column}
+.board-col-header{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;font-weight:600;color:var(--text-dim)}
+.board-col-header .cnt{font-weight:400;color:var(--text-muted);font-size:10px}
+.board-col-body{padding:8px;flex:1;overflow-y:auto;min-height:60px}
+.board-col-body.drag-over{background:var(--accent-glow)}
+.board-card{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin-bottom:6px;cursor:grab;transition:all .15s;user-select:none}
+.board-card:hover{border-color:var(--border-hover);transform:translateY(-1px)}
+.board-card-key{font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:3px}
+.board-card-title{font-size:13px;font-weight:500;color:var(--text);margin-bottom:6px;line-height:1.4}
+.board-card-meta{display:flex;align-items:center;justify-content:space-between;font-size:10px}
+.board-card-assignee{font-family:var(--mono);font-size:10px;color:var(--text-dim);background:var(--surface-3);padding:1px 6px;border-radius:2px}
+.form-group{margin-bottom:14px}
+.form-label{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);display:block;margin-bottom:4px}
+.form-input,.form-select,.form-textarea{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;transition:border-color .2s}
+.form-input:focus,.form-select:focus,.form-textarea:focus{border-color:var(--accent)}
+.form-select{cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%235a5650' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px}
+.form-textarea{resize:vertical;min-height:100px;font-family:var(--sans);line-height:1.6}
+.form-row{display:flex;gap:12px}
+.form-row .form-group{flex:1}
+.form-hint{font-size:10px;color:var(--text-muted);margin-top:3px}
+.form-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:500;backdrop-filter:blur(4px)}
+.modal-overlay.active{display:flex;align-items:center;justify-content:center}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:6px;width:90%;max-width:680px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.modal-header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border)}
+.modal-title{font-family:var(--mono);font-size:13px;font-weight:600}
+.modal-close{background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:18px;padding:4px}
+.modal-body{padding:18px;overflow-y:auto;flex:1}
+.modal-footer{display:flex;justify-content:flex-end;gap:6px;padding:14px 18px;border-top:1px solid var(--border)}
+.journal{margin-top:28px}
+.journal-heading{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px}
+.journal-entry{border-left:2px solid var(--border);padding:0 0 16px 16px;margin-left:6px;position:relative}
+.journal-entry::before{content:'';position:absolute;left:-5px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--surface-3);border:2px solid var(--border)}
+.journal-entry.je-comment::before{background:var(--accent);border-color:var(--accent)}
+.journal-time{font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:3px}
+.journal-user{color:var(--link);font-weight:500}
+.journal-changes{font-size:12px;color:var(--text-dim)}
+.journal-change-field{color:var(--text-muted);font-family:var(--mono);font-size:11px}
+.journal-change-old{color:var(--red);text-decoration:line-through}
+.journal-change-new{color:var(--green)}
+.journal-comment-body{font-size:13px;color:var(--text);background:var(--surface-2);padding:10px 14px;border-radius:var(--radius);margin-top:4px}
+.filter-bar{display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.filter-bar .form-input,.filter-bar .form-select{width:auto;min-width:140px;padding:4px 8px;font-size:11px}
+.filter-bar .form-select{padding-right:24px}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:10px 18px;font-family:var(--mono);font-size:12px;color:var(--text);z-index:600;transform:translateY(80px);opacity:0;transition:all .3s ease}
+.toast.show{transform:translateY(0);opacity:1}
+.toast.error{border-color:var(--red);color:var(--red)}
+.toast.success{border-color:var(--green)}
+.index-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.index-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;cursor:pointer;transition:all .2s}
+.index-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.index-card-title{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--link);margin-bottom:4px}
+.index-card-excerpt{font-size:11px;color:var(--text-muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.index-card-meta{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
+.graph-container{width:100%;height:500px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);margin-top:14px;position:relative;overflow:hidden}
+.graph-container canvas{width:100%;height:100%}
+.wf-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+.wf-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+.wf-card-title{font-family:var(--mono);font-size:12px;font-weight:600;margin-bottom:12px;color:var(--text-dim)}
+.wf-status-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px}
+.wf-status-item:last-child{border-bottom:none}
+.wf-status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.wf-transition{display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--border);font-size:11px;font-family:var(--mono)}
+.wf-transition:last-child{border-bottom:none}
+.wf-arrow{color:var(--accent)}
+.project-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:16px}
+.project-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;cursor:pointer;transition:all .2s;position:relative}
+.project-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.project-card-key{font-family:var(--mono);font-size:10px;color:var(--accent);letter-spacing:.08em;font-weight:600}
+.project-card-name{font-size:16px;font-weight:600;margin-top:4px;color:var(--text)}
+.project-card-stats{font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-top:8px}
+.project-card-star{position:absolute;top:14px;right:14px;font-size:14px;cursor:pointer;color:var(--text-muted)}
+.project-card-star.starred{color:var(--yellow)}
+.project-card-star:hover{color:var(--yellow)}
+.empty-state{text-align:center;padding:60px 20px;color:var(--text-dim)}
+.empty-state h3{font-family:var(--mono);font-size:16px;margin-bottom:8px;color:var(--text)}
+.empty-state p{font-size:13px;color:var(--text-muted);margin-bottom:20px}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+/* GANTT */
+.gantt-wrap{display:flex;flex-direction:column;height:100%;overflow:hidden}
+.gantt-toolbar{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border);flex-shrink:0;background:var(--surface)}
+.gantt-body{display:flex;flex:1;overflow:hidden}
+.gantt-left{width:280px;min-width:280px;border-right:1px solid var(--border);overflow-y:auto;background:var(--surface);flex-shrink:0}
+.gantt-left-header{height:52px;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);background:var(--surface)}
+.gantt-left-row{height:36px;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .1s;gap:6px;font-size:12px}
+.gantt-left-row:hover{background:var(--surface-2)}
+.gantt-left-row .g-key{font-family:var(--mono);font-size:10px;color:var(--text-muted);min-width:52px}
+.gantt-left-row .g-title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.gantt-right{flex:1;overflow:auto;position:relative}
+.gantt-th-month{border-bottom:1px solid var(--border);border-right:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;font-weight:600;color:var(--text-dim)}
+.gantt-th-day{border-bottom:1px solid var(--border);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--mono);font-size:9px;color:var(--text-muted);line-height:1.2}
+.gantt-th-day.today{background:var(--accent-glow);color:var(--accent)}
+.gantt-th-day.weekend{background:rgba(255,255,255,.015)}
+.gantt-th-day .day-name{font-size:8px;letter-spacing:.06em}
+.gantt-row-bg{height:36px;border-bottom:1px solid var(--border);display:flex}
+.gantt-cell{border-right:1px solid var(--border);height:100%;flex-shrink:0}
+.gantt-cell.weekend{background:rgba(255,255,255,.015)}
+.gantt-today-line{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);z-index:5;pointer-events:none;opacity:.6}
+.gantt-bar-layer{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none}
+.gantt-bar{position:absolute;height:22px;border-radius:3px;cursor:grab;pointer-events:all;display:flex;align-items:center;padding:0 6px;font-family:var(--mono);font-size:9px;font-weight:500;color:#000;overflow:hidden;white-space:nowrap;transition:box-shadow .15s;user-select:none;z-index:3}
+.gantt-bar:hover{box-shadow:0 2px 8px rgba(0,0,0,.4);z-index:4}
+.gantt-bar.dragging{opacity:.7;z-index:10;cursor:grabbing}
+.gantt-bar-handle{position:absolute;top:0;width:8px;height:100%;cursor:ew-resize;z-index:2}
+.gantt-bar-handle.left{left:0;border-radius:3px 0 0 3px}
+.gantt-bar-handle.right{right:0;border-radius:0 3px 3px 0}
+.gantt-bar-handle:hover{background:rgba(0,0,0,.2)}
+.gantt-bar-label{overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.gantt-unscheduled{border-top:1px solid var(--border);background:var(--surface);padding:10px 16px;flex-shrink:0;max-height:160px;overflow-y:auto}
+.gantt-unscheduled-title{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px}
+.gantt-unsched-list{display:flex;gap:6px;flex-wrap:wrap}
+.gantt-unsched-chip{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:4px 10px;font-family:var(--mono);font-size:10px;color:var(--text-dim);cursor:grab;user-select:none}
+.gantt-unsched-chip:hover{border-color:var(--accent);color:var(--text)}
+.gantt-unsched-chip.dragging{opacity:.4}
+.gantt-drop-zone{position:absolute;top:0;left:0;right:0;bottom:0;z-index:2;pointer-events:none}
+.gantt-drop-zone.active{pointer-events:all;background:rgba(255,102,0,.03)}
+.gantt-drop-preview{position:absolute;height:22px;border-radius:3px;background:var(--accent);opacity:.3;pointer-events:none;z-index:3}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-logo" onclick="goHome()">CoT</div>
+    <nav class="topbar-nav" id="topNav"></nav>
+    <div class="topbar-search">
+      <input type="text" id="searchInput" placeholder="Search... (Ctrl+K)" autocomplete="off">
+      <div class="search-results" id="searchResults"></div>
+    </div>
+    <div class="topbar-actions" id="topActions"></div>
+  </header>
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main" id="main"><div class="main-inner" id="mc"></div></main>
+</div>
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title" id="modalTitle"></div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-footer" id="modalFooter"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const S=k=>JSON.parse(localStorage.getItem(k)||'null'),W=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const CU={id:'ravi',name:'Ravi',role:'admin'};
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function now(){return new Date().toISOString()}
+function shortDate(s){if(!s)return'';return new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric'})}
+function fullDate(s){if(!s)return'';return new Date(s).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
+function slugify(t){return t.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}
+function escRx(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}
+function ds(d){return d.toISOString().split('T')[0]}
+function ad(d,n){const r=new Date(d);r.setDate(r.getDate()+n);return r}
+function dd(a,b){return Math.round((b-a)/864e5)}
+function dw(d){return d.getDay()}
+function pd(s){const p=s.split('-');return new Date(+p[0],+p[1]-1,+p[2])}
+
+function initDefaults(){
+if(!S('cot_projects'))W('cot_projects',[{id:'lineageq',key:'LQ',name:'LineageQ',created:now()},{id:'cot-engine',key:'COT',name:'CoT Engine',created:now()}]);
+if(!S('cot_favorites'))W('cot_favorites',['lineageq']);
+if(!S('cot_statuses'))W('cot_statuses',[{id:'open',name:'Open',color:'#4488cc',category:'todo',order:0,isDefault:true},{id:'in-progress',name:'In Progress',color:'#cc8822',category:'wip',order:1},{id:'review',name:'Review',color:'#9966cc',category:'wip',order:2},{id:'done',name:'Done',color:'#44cc66',category:'done',order:3},{id:'closed',name:'Closed',color:'#666666',category:'done',order:4}]);
+if(!S('cot_transitions'))W('cot_transitions',[{from:'open',to:'in-progress',role:'any'},{from:'in-progress',to:'review',role:'any'},{from:'in-progress',to:'open',role:'any'},{from:'review',to:'done',role:'any'},{from:'review',to:'in-progress',role:'any'},{from:'done',to:'closed',role:'admin'},{from:'done',to:'open',role:'any'},{from:'closed',to:'open',role:'admin'}]);
+if(!S('cot_issues'))W('cot_issues',[
+{id:uid(),project:'lineageq',key:'LQ-1',title:'Implement Snowflake Docker connector',description:'Build Docker-based Snowflake lineage extraction.',status:'in-progress',assignee:'ravi',priority:'critical',tags:['snowflake','docker'],created:'2026-02-01T10:00:00Z',updated:'2026-02-15T14:30:00Z',seq:1,startDate:'2026-02-10',endDate:'2026-02-21'},
+{id:uid(),project:'lineageq',key:'LQ-2',title:'dbt model lineage extraction',description:'Parse dbt project files.',status:'open',assignee:'ravi',priority:'high',tags:['dbt'],created:'2026-02-03T09:00:00Z',updated:'2026-02-12T11:00:00Z',seq:2,startDate:'2026-02-22',endDate:'2026-03-04'},
+{id:uid(),project:'lineageq',key:'LQ-3',title:'Z3 validation layer',description:'Integrate Z3 solver.',status:'open',assignee:'',priority:'high',tags:['z3'],created:'2026-02-05T08:00:00Z',updated:'2026-02-10T16:00:00Z',seq:3,startDate:'2026-03-05',endDate:'2026-03-14'},
+{id:uid(),project:'lineageq',key:'LQ-4',title:'Gap analysis report generator',description:'Coverage gap reports.',status:'open',assignee:'',priority:'medium',tags:['reporting'],created:'2026-02-06T10:00:00Z',updated:'2026-02-08T10:00:00Z',seq:4},
+{id:uid(),project:'lineageq',key:'LQ-5',title:'Redshift connector design',description:'Design Redshift extraction.',status:'open',assignee:'',priority:'low',tags:['redshift'],created:'2026-02-07T09:00:00Z',updated:'2026-02-07T09:00:00Z',seq:5},
+{id:uid(),project:'lineageq',key:'LQ-6',title:'Fly.io deployment config',description:'Fly.io deployment.',status:'open',assignee:'',priority:'low',tags:['deployment'],created:'2026-02-08T10:00:00Z',updated:'2026-02-08T10:00:00Z',seq:6},
+{id:uid(),project:'cot-engine',key:'COT-1',title:'Prompt tree data structure',description:'Core prompt tree data structure.',status:'in-progress',assignee:'ravi',priority:'critical',tags:['core','fp'],created:'2026-02-02T10:00:00Z',updated:'2026-02-14T18:00:00Z',seq:1,startDate:'2026-02-08',endDate:'2026-02-19'},
+{id:uid(),project:'cot-engine',key:'COT-2',title:'Agent routing engine',description:'Skill-matching router.',status:'open',assignee:'ravi',priority:'high',tags:['agents'],created:'2026-02-04T11:00:00Z',updated:'2026-02-11T15:00:00Z',seq:2,startDate:'2026-02-20',endDate:'2026-03-02'},
+{id:uid(),project:'cot-engine',key:'COT-3',title:'Skill registry + descriptors',description:'Skill descriptor schema.',status:'open',assignee:'',priority:'medium',tags:['skills'],created:'2026-02-06T09:00:00Z',updated:'2026-02-09T12:00:00Z',seq:3},
+{id:uid(),project:'cot-engine',key:'COT-4',title:'TE-inspired UI shell',description:'Main UI frame.',status:'review',assignee:'ravi',priority:'medium',tags:['ui'],created:'2026-02-08T14:00:00Z',updated:'2026-02-13T10:00:00Z',seq:4,startDate:'2026-02-12',endDate:'2026-02-17'}
+]);
+if(!S('cot_journal'))W('cot_journal',[]);
+if(!S('cot_saved_views'))W('cot_saved_views',[]);
+if(!S('cot_wiki'))W('cot_wiki',[
+{id:'cot-engine-wiki',title:'CoT Engine',tags:['core'],content:'Combining [[Nested Prompt Composition]], [[Agent Orchestration]], and [[Skill Intelligence]]. Integrates with [[LineageQ]] and [[SQL Lineage Visualization]].',updated:'2026-02-15'},
+{id:'nested-prompt-composition',title:'Nested Prompt Composition',tags:['core'],content:'Composing prompt fragments in a tree. Core of [[CoT Engine]]. Maps to [[Catamorphisms]]. [[Applicative Functors]] for parallel eval. [[Clojure]] backend.',updated:'2026-02-14'},
+{id:'agent-orchestration',title:'Agent Orchestration',tags:['core'],content:'Routing prompts in [[CoT Engine]]. Queries [[Skill Intelligence]]. Inspired by [[Elixir]] OTP.',updated:'2026-02-13'},
+{id:'skill-intelligence',title:'Skill Intelligence',tags:['core'],content:'Capability matching in [[CoT Engine]]. Type sigs like [[Haskell]]. Runtime registration for [[LineageQ]].',updated:'2026-02-12'},
+{id:'lineageq-wiki',title:'LineageQ',tags:['product'],content:'Data lineage company. [[Clojure]] + Instaparse. [[CoT Engine]] reasoning. [[Z3 Solver]] validation. [[SQL Lineage Visualization]].',updated:'2026-02-10'},
+{id:'sql-lineage-visualization',title:'SQL Lineage Visualization',tags:['ui'],content:'Graph UI for [[LineageQ]]. React Flow, D3, Cytoscape. [[CoT Engine]] explanations.',updated:'2026-02-11'},
+{id:'teenage-engineering-design',title:'Teenage Engineering Design',tags:['design'],content:'Aesthetic for [[CoT Engine]] and [[LineageQ]]. Vanilla JS + [[Alpine.js]].',updated:'2026-02-09'},
+{id:'recursion-schemes',title:'Recursion Schemes',tags:['fp'],content:'Foundation for [[CoT Engine]]. [[Catamorphisms]]. Anamorphism in [[Agent Orchestration]]. SQL ASTs in [[LineageQ]].',updated:'2026-02-08'},
+{id:'catamorphisms',title:'Catamorphisms',tags:['fp'],content:'Generalized fold. [[Recursion Schemes]]. [[Nested Prompt Composition]] folds prompt tree.',updated:'2026-02-07'},
+{id:'applicative-functors',title:'Applicative Functors',tags:['fp'],content:'Parallel composition in [[CoT Engine]]. [[Agent Orchestration]] dispatch. [[LineageQ]] validation.',updated:'2026-02-06'},
+{id:'clojure-wiki',title:'Clojure',tags:['language'],content:'Backend for [[LineageQ]]. Homoiconicity for [[Nested Prompt Composition]]. Hybrid with [[Elixir]].',updated:'2026-02-05'},
+{id:'elixir-wiki',title:'Elixir',tags:['language'],content:'Concurrency alongside [[Clojure]]. OTP in [[Agent Orchestration]]. [[Skill Intelligence]] registry.',updated:'2026-02-04'},
+{id:'haskell-wiki',title:'Haskell',tags:['language'],content:'Foundation for [[Recursion Schemes]], [[Applicative Functors]]. SBV for [[Z3 Solver]].',updated:'2026-02-03'},
+{id:'z3-solver',title:'Z3 Solver',tags:['tools'],content:'Verifies [[LineageQ]] correctness. Between parser and [[SQL Lineage Visualization]].',updated:'2026-02-02'},
+{id:'alpine-js',title:'Alpine.js',tags:['tools'],content:'Reactivity for [[CoT Engine]] UI. [[Teenage Engineering Design]]. [[Skill Intelligence]] filtering.',updated:'2026-02-01'},
+{id:'dbt-models',title:'dbt Models',tags:['product'],content:'Target for [[LineageQ]] Snowflake. [[CoT Engine]] assists. [[Z3 Solver]] validates.',updated:'2026-01-30'}
+]);
+}
+
+const gP=()=>S('cot_projects')||[],gSt=()=>(S('cot_statuses')||[]).sort((a,b)=>a.order-b.order),gTr=()=>S('cot_transitions')||[];
+const gI=p=>{const a=S('cot_issues')||[];return p?a.filter(i=>i.project===p):a},gIi=id=>(S('cot_issues')||[]).find(i=>i.id===id);
+const gJ=id=>(S('cot_journal')||[]).filter(j=>j.issueId===id).sort((a,b)=>a.time.localeCompare(b.time));
+const gF=()=>S('cot_favorites')||[],gSV=()=>S('cot_saved_views')||[];
+const gWP=()=>S('cot_wiki')||[],gWPi=id=>gWP().find(p=>p.id===id),gSb=id=>gSt().find(s=>s.id===id);
+function gAT(f){return gTr().filter(t=>t.from===f&&(t.role==='any'||t.role===CU.role)).map(t=>t.to)}
+function sI(i){const a=S('cot_issues')||[];const x=a.findIndex(z=>z.id===i.id);if(x>=0)a[x]=i;else a.push(i);W('cot_issues',a)}
+function aJ(id,type,data){const j=S('cot_journal')||[];j.push({id:uid(),issueId:id,type,data,user:CU.name,time:now()});W('cot_journal',j)}
+function uIF(id,f,nv){const i=gIi(id);if(!i)return;const ov=i[f];if(ov===nv)return;if(f==='status'&&!gAT(i.status).includes(nv)){toast('Not allowed',1);return false}i[f]=nv;i.updated=now();sI(i);aJ(id,'change',{field:f,from:ov,to:nv});return true}
+let toastT;function toast(m,e){const el=document.getElementById('toast');el.textContent=m;el.className='toast show'+(e?' error':' success');clearTimeout(toastT);toastT=setTimeout(()=>el.className='toast',2500)}
+function openModal(t,b,f){document.getElementById('modalTitle').textContent=t;document.getElementById('modalBody').innerHTML=b;document.getElementById('modalFooter').innerHTML=f||'';document.getElementById('modal').classList.add('active')}
+function closeModal(){document.getElementById('modal').classList.remove('active')}
+
+let route={page:'projects',projectId:null,issueId:null,tab:null},filters={status:[],assignee:'',search:'',sort:'updated'};
+function nav(p,o={}){route={page:p,projectId:o.projectId||route.projectId,issueId:o.issueId||null,tab:o.tab||null};render()}
+function goHome(){nav('projects',{projectId:null})}
+
+function render(){
+  renderTopNav();renderSidebar();const m=document.getElementById('main');
+  if(route.page==='gantt'){m.innerHTML='<div class="main-full" id="mc"></div>';m.style.overflow='hidden'}
+  else{m.innerHTML='<div class="main-inner" id="mc"></div>';m.style.overflow='auto'}
+  const mc=document.getElementById('mc');
+  ({projects:renderProjects,issues:renderIssues,issue:renderIssueDetail,board:renderBoard,gantt:renderGantt,workflow:renderWorkflow,'wiki-index':renderWikiIndex,'wiki-page':renderWikiPage,'wiki-graph':renderWikiGraph}[route.page]||renderProjects)(mc);
+}
+
+function renderTopNav(){
+  const n=document.getElementById('topNav'),a=document.getElementById('topActions');
+  if(!route.projectId||route.page==='projects'){
+    n.innerHTML=['projects','wiki-index','wiki-graph'].map(p=>`<div class="topbar-nav-item ${route.page===p?'active':''}" onclick="nav('${p}')">${{projects:'Projects','wiki-index':'Wiki','wiki-graph':'Graph'}[p]}</div>`).join('');
+    a.innerHTML=`<button class="btn btn-accent" onclick="openNewProjectModal()">+ Project</button>`;
+  }else{
+    const pr=gP().find(x=>x.id===route.projectId);
+    n.innerHTML=`<div class="topbar-nav-item" onclick="nav('projects',{projectId:null})" style="color:var(--text-muted)">←</div><div class="topbar-nav-item" style="color:var(--accent);font-weight:600;pointer-events:none">${pr?pr.name:''}</div>`+
+    ['issues','board','gantt','wiki-index'].map(p=>`<div class="topbar-nav-item ${route.page===p?'active':''}" onclick="nav('${p}')">${{issues:'Issues',board:'Board',gantt:'Gantt','wiki-index':'Wiki'}[p]}</div>`).join('')+
+    (CU.role==='admin'?`<div class="topbar-nav-item ${route.page==='workflow'?'active':''}" onclick="nav('workflow')">Workflow</div>`:'');
+    a.innerHTML=`<button class="btn btn-accent" onclick="openNewIssueModal()">+ Issue</button>`;
+  }
+}
+function renderSidebar(){
+  const sb=document.getElementById('sidebar');
+  if(['wiki-index','wiki-page','wiki-graph'].includes(route.page)){renderWikiSidebar(sb);return}
+  if(!route.projectId||route.page==='projects'){
+    const ps=gP(),fv=gF();
+    let h=`<div class="sidebar-section"><div class="sidebar-heading">Favorites</div>`;
+    ps.filter(p=>fv.includes(p.id)).forEach(p=>{h+=`<div class="sidebar-item" onclick="nav('issues',{projectId:'${p.id}'})">${p.name}<span class="cnt">${p.key}</span></div>`});
+    h+=`</div><div class="sidebar-divider"></div><div class="sidebar-section"><div class="sidebar-heading">All</div>`;
+    ps.forEach(p=>{h+=`<div class="sidebar-item" onclick="nav('issues',{projectId:'${p.id}'})">${p.name}<span class="cnt">${gI(p.id).length}</span></div>`});
+    sb.innerHTML=h+`</div>`;
+  }else{
+    const iss=gI(route.projectId),sts=gSt();
+    let h=`<div class="sidebar-section"><div class="sidebar-heading">Status</div>`;
+    sts.forEach(s=>{const c=iss.filter(i=>i.status===s.id).length;h+=`<div class="sidebar-item" onclick="filters.status=['${s.id}'];nav('issues')"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${s.color};margin-right:4px"></span>${s.name}<span class="cnt">${c}</span></div>`});
+    h+=`</div><div class="sidebar-divider"></div><div class="sidebar-section"><div class="sidebar-heading">Recent</div>`;
+    [...iss].sort((a,b)=>b.updated.localeCompare(a.updated)).slice(0,8).forEach(i=>{h+=`<div class="sidebar-item${route.issueId===i.id?' active':''}" onclick="nav('issue',{issueId:'${i.id}'})" style="font-size:11px"><span style="color:var(--text-muted);font-family:var(--mono);font-size:10px;margin-right:4px">${i.key}</span>${i.title.substring(0,24)}${i.title.length>24?'…':''}</div>`});
+    sb.innerHTML=h+`</div>`;
+  }
+}
+
+// PROJECTS
+function renderProjects(el){const ps=gP(),fv=gF();if(!ps.length){el.innerHTML=`<div class="empty-state"><h3>No projects</h3><button class="btn btn-accent" onclick="openNewProjectModal()">Create</button></div>`;return}let h=`<div class="page-header"><div class="page-title">Projects</div></div><div class="project-grid">`;[...ps].sort((a,b)=>(fv.includes(a.id)?0:1)-(fv.includes(b.id)?0:1)||a.name.localeCompare(b.name)).forEach(p=>{const i=gI(p.id),o=i.filter(x=>{const s=gSb(x.status);return s&&s.category!=='done'}).length,f=fv.includes(p.id);h+=`<div class="project-card" onclick="nav('issues',{projectId:'${p.id}'})"><div class="project-card-star ${f?'starred':''}" onclick="event.stopPropagation();toggleFav('${p.id}')">${f?'★':'☆'}</div><div class="project-card-key">${p.key}</div><div class="project-card-name">${p.name}</div><div class="project-card-stats">${i.length} issues · ${o} open</div></div>`});el.innerHTML=h+`</div>`}
+function toggleFav(id){let f=gF();f.includes(id)?f=f.filter(x=>x!==id):f.push(id);W('cot_favorites',f);render()}
+function openNewProjectModal(){openModal('New Project',`<div class="form-group"><label class="form-label">Name</label><input class="form-input" id="npN"></div><div class="form-group"><label class="form-label">Key</label><input class="form-input" id="npK" maxlength="5" style="text-transform:uppercase"></div>`,`<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="createProject()">Create</button>`);document.getElementById('npN').focus();document.getElementById('npN').oninput=()=>{const k=document.getElementById('npK');if(!k._t)k.value=document.getElementById('npN').value.substring(0,4).toUpperCase().replace(/[^A-Z]/g,'')};document.getElementById('npK').oninput=function(){this._t=1;this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')}}
+function createProject(){const n=document.getElementById('npN').value.trim(),k=document.getElementById('npK').value.trim().toUpperCase();if(!n||!k||k.length<2){toast('Required',1);return}const ps=gP();if(ps.find(p=>p.key===k)){toast('Key exists',1);return}const id=slugify(n);ps.push({id,key:k,name:n,created:now()});W('cot_projects',ps);closeModal();toast('Created');nav('issues',{projectId:id})}
+
+// ISSUES
+function renderIssues(el){
+  const iss=gI(route.projectId),sts=gSt();let fi=[...iss];
+  if(filters.status.length)fi=fi.filter(i=>filters.status.includes(i.status));
+  if(filters.assignee==='me')fi=fi.filter(i=>i.assignee===CU.id);else if(filters.assignee==='unassigned')fi=fi.filter(i=>!i.assignee);
+  if(filters.search){const q=filters.search.toLowerCase();fi=fi.filter(i=>i.title.toLowerCase().includes(q)||i.key.toLowerCase().includes(q))}
+  if(filters.sort==='updated')fi.sort((a,b)=>b.updated.localeCompare(a.updated));
+  else if(filters.sort==='priority'){const po={critical:0,high:1,medium:2,low:3};fi.sort((a,b)=>(po[a.priority]||2)-(po[b.priority]||2))}
+  let h=`<div class="page-header"><div class="page-title">Issues</div><div class="page-meta">${fi.length} of ${iss.length}</div></div>`;
+  h+=`<div class="filter-bar"><input class="form-input" placeholder="Search..." value="${filters.search}" oninput="filters.search=this.value;renderIssues(document.getElementById('mc'))" style="min-width:160px"><select class="form-select" onchange="filters.assignee=this.value;renderIssues(document.getElementById('mc'))"><option value="">All</option><option value="me" ${filters.assignee==='me'?'selected':''}>Me</option><option value="unassigned" ${filters.assignee==='unassigned'?'selected':''}>Unassigned</option></select><select class="form-select" onchange="filters.sort=this.value;renderIssues(document.getElementById('mc'))"><option value="updated">Updated</option><option value="priority" ${filters.sort==='priority'?'selected':''}>Priority</option></select><div class="form-inline" style="gap:3px">`;
+  sts.forEach(s=>{const a=filters.status.includes(s.id);h+=`<span class="tag" style="${a?'background:'+s.color+'22;color:'+s.color+';border:1px solid '+s.color:'border:1px solid var(--border)'};cursor:pointer" onclick="toggleSF('${s.id}')">${s.name}</span>`});
+  h+=`</div></div><div id="bulkBar" style="display:none;gap:6px;align-items:center;margin-bottom:10px"><span style="font-family:var(--mono);font-size:10px;color:var(--text-muted)" id="bulkC"></span><select class="form-select" id="bulkS" style="width:auto;min-width:120px;font-size:10px;padding:3px 24px 3px 6px"><option value="">Status...</option></select><button class="btn btn-sm" onclick="applyBulk()">Apply</button></div>`;
+  if(!fi.length)h+=`<div class="empty-state"><h3>No issues</h3></div>`;
+  else{h+=`<table class="tbl"><thead><tr><th class="chk"><input type="checkbox" onchange="tAC(this.checked)"></th><th>Key</th><th>Title</th><th>Status</th><th>Assignee</th><th>Priority</th><th>Updated</th></tr></thead><tbody>`;fi.forEach(i=>{const st=gSb(i.status);h+=`<tr><td class="chk"><input type="checkbox" class="ic" value="${i.id}"></td><td style="font-family:var(--mono);font-size:11px;color:var(--text-muted);cursor:pointer" onclick="nav('issue',{issueId:'${i.id}'})">${i.key}</td><td style="cursor:pointer;font-weight:500" onclick="nav('issue',{issueId:'${i.id}'})">${i.title}</td><td><span class="status-badge" style="background:${st?st.color+'22':''};color:${st?st.color:''}">${st?st.name:'?'}</span></td><td style="font-size:12px;color:var(--text-dim)">${i.assignee||'—'}</td><td><span class="prio prio-${i.priority||'medium'}">${i.priority||'medium'}</span></td><td style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">${shortDate(i.updated)}</td></tr>`});h+=`</tbody></table>`}
+  el.innerHTML=h;const bs=document.getElementById('bulkS');if(bs)sts.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;bs.appendChild(o)});el.querySelectorAll('.ic').forEach(cb=>cb.onchange=uBB);
+}
+function toggleSF(id){const i=filters.status.indexOf(id);i>=0?filters.status.splice(i,1):filters.status.push(id);renderIssues(document.getElementById('mc'))}
+function tAC(c){document.querySelectorAll('.ic').forEach(cb=>cb.checked=c);uBB()}
+function uBB(){const c=document.querySelectorAll('.ic:checked'),b=document.getElementById('bulkBar'),n=document.getElementById('bulkC');if(b)b.style.display=c.length?'flex':'none';if(n)n.textContent=c.length+' sel'}
+function applyBulk(){const ns=document.getElementById('bulkS').value;if(!ns)return;let ok=0;document.querySelectorAll('.ic:checked').forEach(cb=>{if(uIF(cb.value,'status',ns)!==false)ok++});toast(ok+' updated');renderIssues(document.getElementById('mc'));renderSidebar()}
+
+// ISSUE DETAIL
+function renderIssueDetail(el){
+  const i=gIi(route.issueId);if(!i){el.innerHTML='<div class="empty-state"><h3>Not found</h3></div>';return}
+  const st=gSb(i.status),al=gAT(i.status),jl=gJ(i.id);
+  let h=`<div class="page-header"><div style="display:flex;align-items:baseline;gap:10px"><span style="font-family:var(--mono);font-size:13px;color:var(--text-muted)">${i.key}</span><div class="page-title" style="margin-bottom:0">${i.title}</div></div><div class="page-meta" style="margin-top:6px"><span>Created ${shortDate(i.created)}</span><span>Updated ${shortDate(i.updated)}</span><button class="btn btn-sm" onclick="openEIM('${i.id}')" style="margin-left:auto">Edit</button></div></div>`;
+  h+=`<div style="display:grid;grid-template-columns:1fr 260px;gap:24px"><div>`;
+  h+=`<div style="font-size:14px;line-height:1.8;white-space:pre-wrap;margin-bottom:24px">${(i.description||'No description.').replace(/\n/g,'<br>')}</div>`;
+  if(i.tags&&i.tags.length)h+=`<div style="margin-bottom:20px">${i.tags.map(t=>`<span class="tag">${t}</span>`).join(' ')}</div>`;
+  h+=`<div style="margin-bottom:24px"><textarea class="form-textarea" id="cBox" placeholder="Add a comment..." style="min-height:70px"></textarea><button class="btn btn-accent" onclick="addC('${i.id}')" style="margin-top:6px">Comment</button></div>`;
+  if(jl.length){h+=`<div class="journal"><div class="journal-heading">History (${jl.length})</div>`;[...jl].reverse().forEach(j=>{if(j.type==='comment')h+=`<div class="journal-entry je-comment"><div class="journal-time"><span class="journal-user">${j.user}</span> · ${fullDate(j.time)}</div><div class="journal-comment-body">${j.data.text.replace(/\n/g,'<br>')}</div></div>`;else{const d=j.data;let fl=d.from||'—',tl=d.to||'—';if(d.field==='status'){const fs=gSb(d.from),ts=gSb(d.to);fl=fs?fs.name:d.from;tl=ts?ts.name:d.to}h+=`<div class="journal-entry"><div class="journal-time"><span class="journal-user">${j.user}</span> · ${fullDate(j.time)}</div><div class="journal-changes"><span class="journal-change-field">${d.field}:</span> <span class="journal-change-old">${fl}</span> → <span class="journal-change-new">${tl}</span></div></div>`}});h+=`</div>`}
+  h+=`</div><div style="display:flex;flex-direction:column;gap:14px">`;
+  h+=`<div class="form-group"><label class="form-label">Status</label><span class="status-badge" style="background:${st?st.color+'22':''};color:${st?st.color:''};display:inline-block;margin-bottom:6px">${st?st.name:'?'}</span>`;
+  if(al.length){h+=`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">`;al.forEach(tid=>{const ts=gSb(tid);h+=`<button class="btn btn-sm" style="border-color:${ts?ts.color:''};color:${ts?ts.color:''}" onclick="trI('${i.id}','${tid}')">→ ${ts?ts.name:tid}</button>`});h+=`</div>`}h+=`</div>`;
+  h+=`<div class="form-group"><label class="form-label">Priority</label><span class="prio prio-${i.priority||'medium'}">${i.priority||'medium'}</span></div>`;
+  h+=`<div class="form-group"><label class="form-label">Assignee</label><div style="font-size:13px;color:var(--text-dim)">${i.assignee||'Unassigned'}</div></div>`;
+  if(i.startDate)h+=`<div class="form-group"><label class="form-label">Schedule</label><div style="font-size:12px;color:var(--text-dim);font-family:var(--mono)">${i.startDate} → ${i.endDate||'?'}</div></div>`;
+  h+=`</div></div>`;el.innerHTML=h;
+}
+function trI(id,to){if(uIF(id,'status',to)!==false){toast('Updated');nav('issue',{issueId:id});renderSidebar()}}
+function addC(id){const b=document.getElementById('cBox'),t=b.value.trim();if(!t)return;aJ(id,'comment',{text:t});const i=gIi(id);if(i){i.updated=now();sI(i)}toast('Comment added');nav('issue',{issueId:id})}
+function openEIM(id){const i=gIi(id);if(!i)return;openModal('Edit Issue',`<div class="form-group"><label class="form-label">Title</label><input class="form-input" id="eiT" value="${i.title}"></div><div class="form-row"><div class="form-group"><label class="form-label">Priority</label><select class="form-select" id="eiP"><option value="critical" ${i.priority==='critical'?'selected':''}>Critical</option><option value="high" ${i.priority==='high'?'selected':''}>High</option><option value="medium" ${i.priority==='medium'?'selected':''}>Medium</option><option value="low" ${i.priority==='low'?'selected':''}>Low</option></select></div><div class="form-group"><label class="form-label">Assignee</label><input class="form-input" id="eiA" value="${i.assignee||''}"></div></div><div class="form-row"><div class="form-group"><label class="form-label">Start</label><input class="form-input" id="eiS" type="date" value="${i.startDate||''}"></div><div class="form-group"><label class="form-label">End</label><input class="form-input" id="eiE" type="date" value="${i.endDate||''}"></div></div><div class="form-group"><label class="form-label">Tags</label><input class="form-input" id="eiTg" value="${(i.tags||[]).join(', ')}"></div><div class="form-group"><label class="form-label">Description</label><textarea class="form-textarea" id="eiD">${i.description||''}</textarea></div>`,`<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="saveEI('${id}')">Save</button>`)}
+function saveEI(id){const i=gIi(id);if(!i)return;const fs={title:document.getElementById('eiT').value.trim(),priority:document.getElementById('eiP').value,assignee:document.getElementById('eiA').value.trim(),tags:document.getElementById('eiTg').value.split(',').map(t=>t.trim()).filter(Boolean),description:document.getElementById('eiD').value,startDate:document.getElementById('eiS').value||undefined,endDate:document.getElementById('eiE').value||undefined};for(const[f,v]of Object.entries(fs)){const o=i[f],os=Array.isArray(o)?o.join(','):(o||''),ns=Array.isArray(v)?v.join(','):(v||'');if(os!==ns){i[f]=v;aJ(id,'change',{field:f,from:os,to:ns})}}i.updated=now();sI(i);closeModal();toast('Updated');nav('issue',{issueId:id})}
+function openNewIssueModal(){openModal('New Issue',`<div class="form-group"><label class="form-label">Title</label><input class="form-input" id="niT" placeholder="Title"></div><div class="form-row"><div class="form-group"><label class="form-label">Priority</label><select class="form-select" id="niP"><option value="critical">Critical</option><option value="high">High</option><option value="medium" selected>Medium</option><option value="low">Low</option></select></div><div class="form-group"><label class="form-label">Assignee</label><input class="form-input" id="niA"></div></div><div class="form-row"><div class="form-group"><label class="form-label">Start</label><input class="form-input" id="niS" type="date"></div><div class="form-group"><label class="form-label">End</label><input class="form-input" id="niE" type="date"></div></div><div class="form-group"><label class="form-label">Tags</label><input class="form-input" id="niTg"></div><div class="form-group"><label class="form-label">Description</label><textarea class="form-textarea" id="niD"></textarea></div>`,`<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="createIssue()">Create</button>`);document.getElementById('niT').focus()}
+function createIssue(){const t=document.getElementById('niT').value.trim();if(!t){toast('Required',1);return}const sts=gSt(),ds2=sts.find(s=>s.isDefault)||sts[0],iss=gI(route.projectId),ms=iss.reduce((m,i)=>Math.max(m,i.seq||0),0),p=gP().find(x=>x.id===route.projectId);const issue={id:uid(),project:route.projectId,key:`${p.key}-${ms+1}`,seq:ms+1,title:t,description:document.getElementById('niD').value,status:ds2.id,assignee:document.getElementById('niA').value.trim(),priority:document.getElementById('niP').value,tags:document.getElementById('niTg').value.split(',').map(t=>t.trim()).filter(Boolean),startDate:document.getElementById('niS').value||undefined,endDate:document.getElementById('niE').value||undefined,created:now(),updated:now()};const a=S('cot_issues')||[];a.push(issue);W('cot_issues',a);aJ(issue.id,'change',{field:'created',from:'',to:'created'});closeModal();toast('Created');nav('issue',{issueId:issue.id})}
+
+// BOARD
+function renderBoard(el){const iss=gI(route.projectId),sts=gSt();let fi=[...iss];if(filters.assignee==='me')fi=fi.filter(i=>i.assignee===CU.id);else if(filters.assignee==='unassigned')fi=fi.filter(i=>!i.assignee);if(filters.search){const q=filters.search.toLowerCase();fi=fi.filter(i=>i.title.toLowerCase().includes(q)||i.key.toLowerCase().includes(q))}let h=`<div class="page-header"><div class="page-title">Board</div></div><div class="filter-bar"><input class="form-input" placeholder="Search..." value="${filters.search}" oninput="filters.search=this.value;renderBoard(document.getElementById('mc'))" style="min-width:160px"><select class="form-select" onchange="filters.assignee=this.value;renderBoard(document.getElementById('mc'))"><option value="">All</option><option value="me" ${filters.assignee==='me'?'selected':''}>Me</option><option value="unassigned" ${filters.assignee==='unassigned'?'selected':''}>Unassigned</option></select></div><div class="board">`;sts.forEach(s=>{const ci=fi.filter(i=>i.status===s.id).sort((a,b)=>b.updated.localeCompare(a.updated));h+=`<div class="board-col"><div class="board-col-header"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color}"></span>${s.name}<span class="cnt">${ci.length}</span></div><div class="board-col-body" data-status="${s.id}" ondragover="bDO(event)" ondragleave="bDL(event)" ondrop="bDr(event)">`;ci.forEach(i=>{h+=`<div class="board-card" draggable="true" data-issue-id="${i.id}" ondragstart="bDS(event)" onclick="nav('issue',{issueId:'${i.id}'})"><div class="board-card-key">${i.key}</div><div class="board-card-title">${i.title}</div><div class="board-card-meta"><span class="prio prio-${i.priority||'medium'}">${i.priority||'med'}</span>${i.assignee?`<span class="board-card-assignee">${i.assignee}</span>`:''}</div></div>`});h+=`</div></div>`});el.innerHTML=h+`</div>`}
+let dId=null;function bDS(e){dId=e.target.dataset.issueId;e.target.classList.add('dragging');e.dataTransfer.effectAllowed='move'}
+function bDO(e){e.preventDefault();e.currentTarget.classList.add('drag-over')}
+function bDL(e){e.currentTarget.classList.remove('drag-over')}
+function bDr(e){e.preventDefault();e.currentTarget.classList.remove('drag-over');const ns=e.currentTarget.dataset.status;if(!dId||!ns)return;const i=gIi(dId);if(!i||i.status===ns){dId=null;return}if(!gAT(i.status).includes(ns)){toast('Not allowed',1);dId=null;renderBoard(document.getElementById('mc'));return}uIF(dId,'status',ns);dId=null;toast('Updated');renderBoard(document.getElementById('mc'));renderSidebar()}
+
+// ====== GANTT ======
+let ganttZ='day';
+function renderGantt(el){
+  const iss=gI(route.projectId),sch=iss.filter(i=>i.startDate&&i.endDate).sort((a,b)=>a.startDate.localeCompare(b.startDate)),uns=iss.filter(i=>!i.startDate||!i.endDate);
+  const today=new Date();today.setHours(0,0,0,0);
+  let rs,re;if(sch.length){rs=new Date(Math.min(pd(sch[0].startDate),ad(today,-7)));const mx=sch.reduce((m,i)=>Math.max(m,pd(i.endDate)),0);re=new Date(Math.max(mx,ad(today,30)))}else{rs=ad(today,-7);re=ad(today,45)}
+  rs=ad(rs,-3);re=ad(re,7);
+  const cW=ganttZ==='day'?36:14,tD=dd(rs,re),tW=tD*cW,dn=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],mn=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  let h=`<div class="gantt-wrap"><div class="gantt-toolbar"><span style="font-family:var(--mono);font-size:12px;font-weight:600">Gantt</span><span style="font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-left:4px">${sch.length} scheduled · ${uns.length} unscheduled</span><div style="margin-left:auto;display:flex;gap:4px"><button class="btn btn-sm ${ganttZ==='day'?'btn-accent':''}" onclick="ganttZ='day';renderGantt(document.getElementById('mc'))">Day</button><button class="btn btn-sm ${ganttZ==='week'?'btn-accent':''}" onclick="ganttZ='week';renderGantt(document.getElementById('mc'))">Week</button><button class="btn btn-sm" onclick="gST()">Today</button></div></div><div class="gantt-body"><div class="gantt-left"><div class="gantt-left-header">Issue</div>`;
+  sch.forEach(i=>{const pc={critical:'var(--red)',high:'#ee7744',medium:'var(--yellow)',low:'var(--green)'}[i.priority]||'var(--text-muted)';h+=`<div class="gantt-left-row" onclick="nav('issue',{issueId:'${i.id}'})"><span class="g-key">${i.key}</span><span class="g-title">${i.title}</span><span style="color:${pc};font-size:8px">●</span></div>`});
+  h+=`</div><div class="gantt-right" id="gR"><div class="gantt-timeline-header" style="width:${tW}px;flex-direction:column"><div style="display:flex;height:24px;width:${tW}px">`;
+  let cm=-1,mS=0;for(let d=0;d<tD;d++){const day=ad(rs,d),m=day.getMonth();if(m!==cm){if(cm>=0)h+=`<div class="gantt-th-month" style="width:${(d-mS)*cW}px">${mn[cm]} ${ad(rs,mS).getFullYear()}</div>`;cm=m;mS=d}}
+  h+=`<div class="gantt-th-month" style="width:${(tD-mS)*cW}px">${mn[cm]} ${ad(rs,mS).getFullYear()}</div></div><div style="display:flex;height:28px;width:${tW}px">`;
+  for(let d=0;d<tD;d++){const day=ad(rs,d),it=ds(day)===ds(today),iw=dw(day)===0||dw(day)===6;h+=`<div class="gantt-th-day${it?' today':''}${iw?' weekend':''}" style="width:${cW}px;min-width:${cW}px">${ganttZ==='day'?`<span class="day-name">${dn[dw(day)]}</span><span>${day.getDate()}</span>`:`<span>${day.getDate()}</span>`}</div>`}
+  h+=`</div></div><div class="gantt-timeline-rows" id="gRows" style="width:${tW}px;position:relative">`;
+  sch.forEach((_,idx)=>{h+=`<div class="gantt-row-bg">`;for(let d=0;d<tD;d++){const day=ad(rs,d),iw=dw(day)===0||dw(day)===6;h+=`<div class="gantt-cell${iw?' weekend':''}" style="width:${cW}px;min-width:${cW}px"></div>`}h+=`</div>`});
+  const tOff=dd(rs,today)*cW;h+=`<div class="gantt-today-line" style="left:${tOff+cW/2}px"></div>`;
+  h+=`<div class="gantt-drop-zone" id="gDZ"></div><div class="gantt-drop-preview" id="gDP" style="display:none"></div>`;
+  h+=`<div class="gantt-bar-layer">`;
+  sch.forEach((issue,idx)=>{const st=gSb(issue.status),bc=st?st.color:'#666',so=dd(rs,pd(issue.startDate)),dur=dd(pd(issue.startDate),pd(issue.endDate))+1,l=so*cW,w=dur*cW,t=idx*36+7;h+=`<div class="gantt-bar" data-issue-id="${issue.id}" style="left:${l}px;top:${t}px;width:${w}px;background:${bc}" onmousedown="gBMD(event,'move')"><div class="gantt-bar-handle left" onmousedown="event.stopPropagation();gBMD(event,'rl')"></div><span class="gantt-bar-label">${issue.key} ${issue.title}</span><div class="gantt-bar-handle right" onmousedown="event.stopPropagation();gBMD(event,'rr')"></div></div>`});
+  h+=`</div></div></div></div>`;
+  if(uns.length){h+=`<div class="gantt-unscheduled"><div class="gantt-unscheduled-title">Unscheduled (${uns.length}) — drag onto timeline</div><div class="gantt-unsched-list">`;uns.forEach(i=>{h+=`<div class="gantt-unsched-chip" draggable="true" data-uid="${i.id}" ondragstart="gUDS(event)">${i.key}: ${i.title}</div>`});h+=`</div></div>`}
+  h+=`</div>`;el.innerHTML=h;el._gm={rs,cW,tD,sch,tW};setTimeout(gST,50);
+}
+function gST(){const r=document.getElementById('gR'),el=document.getElementById('mc');if(!r||!el._gm)return;const{rs,cW}=el._gm;const t=new Date();t.setHours(0,0,0,0);r.scrollLeft=Math.max(0,dd(rs,t)*cW-r.clientWidth/3)}
+
+let gD=null;
+function gBMD(e,mode){e.preventDefault();const bar=e.target.closest('.gantt-bar');if(!bar)return;const id=bar.dataset.issueId,i=gIi(id);if(!i)return;const mc=document.getElementById('mc'),m=mc._gm;gD={mode,bar,id,sd:pd(i.startDate),ed:pd(i.endDate),sx:e.clientX,ol:parseInt(bar.style.left),ow:parseInt(bar.style.width),cW:m.cW,rs:m.rs};bar.classList.add('dragging');document.addEventListener('mousemove',gBMM);document.addEventListener('mouseup',gBMU)}
+function gBMM(e){if(!gD)return;const{mode,bar,sx,ol,ow,cW}=gD,dx=e.clientX-sx,sn=Math.round(dx/cW);if(mode==='move')bar.style.left=(ol+sn*cW)+'px';else if(mode==='rr'){const nw=Math.max(cW,ow+sn*cW);bar.style.width=nw+'px'}else if(mode==='rl'){const nl=ol+sn*cW,nw=ow-sn*cW;if(nw>=cW){bar.style.left=nl+'px';bar.style.width=nw+'px'}}}
+function gBMU(e){if(!gD)return;document.removeEventListener('mousemove',gBMM);document.removeEventListener('mouseup',gBMU);const{mode,bar,id,sd,ed,sx,cW}=gD;bar.classList.remove('dragging');const dx=e.clientX-sx,sn=Math.round(dx/cW);const i=gIi(id);if(!i){gD=null;return}let ns=new Date(sd),ne=new Date(ed);if(mode==='move'){ns=ad(sd,sn);ne=ad(ed,sn)}else if(mode==='rr'){ne=ad(ed,sn);if(ne<ns)ne=new Date(ns)}else{ns=ad(sd,sn);if(ns>ne)ns=new Date(ne)}const os=i.startDate,oe=i.endDate;i.startDate=ds(ns);i.endDate=ds(ne);i.updated=now();sI(i);if(os!==i.startDate)aJ(id,'change',{field:'startDate',from:os,to:i.startDate});if(oe!==i.endDate)aJ(id,'change',{field:'endDate',from:oe,to:i.endDate});if(os!==i.startDate||oe!==i.endDate)toast('Schedule updated');gD=null;renderGantt(document.getElementById('mc'))}
+
+let uDId=null;
+function gUDS(e){uDId=e.target.dataset.uid;e.target.classList.add('dragging');e.dataTransfer.effectAllowed='move';setTimeout(()=>{const z=document.getElementById('gDZ');if(z)z.classList.add('active')},0)}
+document.addEventListener('dragover',e=>{if(!uDId)return;const z=document.getElementById('gDZ');if(!z)return;const r=z.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){e.preventDefault();const mc=document.getElementById('mc');if(!mc._gm)return;const{cW,sch}=mc._gm,x=e.clientX-r.left+document.getElementById('gR').scrollLeft,di=Math.floor(x/cW),pv=document.getElementById('gDP');if(pv){pv.style.display='block';pv.style.left=(di*cW)+'px';pv.style.width=(5*cW)+'px';pv.style.top=(sch.length*36+7)+'px'}}});
+document.addEventListener('drop',e=>{if(!uDId)return;const z=document.getElementById('gDZ');if(!z)return;const r=z.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){e.preventDefault();const mc=document.getElementById('mc');if(!mc._gm)return;const{cW,rs}=mc._gm,x=e.clientX-r.left+document.getElementById('gR').scrollLeft,di=Math.floor(x/cW),dd2=ad(rs,di),i=gIi(uDId);if(i){i.startDate=ds(dd2);i.endDate=ds(ad(dd2,4));i.updated=now();sI(i);aJ(i.id,'change',{field:'startDate',from:'—',to:i.startDate});aJ(i.id,'change',{field:'endDate',from:'—',to:i.endDate});toast(i.key+' scheduled')}}cUD();renderGantt(document.getElementById('mc'))});
+document.addEventListener('dragend',cUD);
+function cUD(){uDId=null;const z=document.getElementById('gDZ');if(z)z.classList.remove('active');const p=document.getElementById('gDP');if(p)p.style.display='none';document.querySelectorAll('.gantt-unsched-chip.dragging').forEach(c=>c.classList.remove('dragging'))}
+
+// WORKFLOW
+function renderWorkflow(el){const sts=gSt(),tr=gTr();let h=`<div class="page-header"><div class="page-title">Workflow</div></div><div class="wf-grid"><div class="wf-card"><div class="wf-card-title">Statuses <button class="btn btn-sm" onclick="oNSM()" style="float:right">+ Status</button></div>`;sts.forEach(s=>{h+=`<div class="wf-status-item"><span class="wf-status-dot" style="background:${s.color}"></span><span style="flex:1">${s.name}</span>${s.isDefault?'<span class="tag" style="font-size:8px">DEFAULT</span>':`<button class="btn btn-sm" onclick="sDS('${s.id}')" style="font-size:8px">Default</button>`}<button class="btn btn-sm btn-danger" onclick="dSt('${s.id}')" style="padding:2px 6px">×</button></div>`});h+=`</div><div class="wf-card"><div class="wf-card-title">Transitions <button class="btn btn-sm" onclick="oNTM()" style="float:right">+ Rule</button></div>`;tr.forEach((t,i)=>{const f=gSb(t.from),to=gSb(t.to);h+=`<div class="wf-transition"><span style="color:${f?f.color:''}">${f?f.name:t.from}</span><span class="wf-arrow">→</span><span style="color:${to?to.color:''}">${to?to.name:t.to}</span><span style="margin-left:auto;color:var(--text-muted);font-size:9px">${t.role}</span><button class="btn btn-sm btn-danger" onclick="dTr(${i})" style="padding:2px 6px">×</button></div>`});el.innerHTML=h+`</div></div>`}
+function oNSM(){openModal('New Status',`<div class="form-row"><div class="form-group"><label class="form-label">Name</label><input class="form-input" id="nsN"></div><div class="form-group"><label class="form-label">Color</label><input class="form-input" id="nsC" type="color" value="#4488cc" style="height:34px;padding:2px"></div></div><div class="form-group"><label class="form-label">Category</label><select class="form-select" id="nsCt"><option value="todo">Todo</option><option value="wip">WIP</option><option value="done">Done</option></select></div>`,`<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="cSt()">Create</button>`)}
+function cSt(){const n=document.getElementById('nsN').value.trim(),c=document.getElementById('nsC').value,ct=document.getElementById('nsCt').value;if(!n){toast('Required',1);return}const sts=gSt(),id=slugify(n);if(sts.find(s=>s.id===id)){toast('Exists',1);return}sts.push({id,name:n,color:c,category:ct,order:sts.length});W('cot_statuses',sts);closeModal();toast('Created');nav('workflow')}
+function sDS(id){const sts=gSt();sts.forEach(s=>s.isDefault=s.id===id);W('cot_statuses',sts);toast('Set');nav('workflow')}
+function dSt(id){if(!confirm('Delete?'))return;W('cot_statuses',gSt().filter(s=>s.id!==id));W('cot_transitions',gTr().filter(t=>t.from!==id&&t.to!==id));toast('Deleted');nav('workflow')}
+function oNTM(){const sts=gSt();let o=sts.map(s=>`<option value="${s.id}">${s.name}</option>`).join('');openModal('New Transition',`<div class="form-row"><div class="form-group"><label class="form-label">From</label><select class="form-select" id="ntF">${o}</select></div><div class="form-group"><label class="form-label">To</label><select class="form-select" id="ntT">${o}</select></div></div><div class="form-group"><label class="form-label">Role</label><select class="form-select" id="ntR"><option value="any">Any</option><option value="admin">Admin</option></select></div>`,`<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="cTr()">Add</button>`)}
+function cTr(){const f=document.getElementById('ntF').value,t=document.getElementById('ntT').value,r=document.getElementById('ntR').value;if(f===t){toast('Must differ',1);return}const tr=gTr();if(tr.find(x=>x.from===f&&x.to===t)){toast('Exists',1);return}tr.push({from:f,to:t,role:r});W('cot_transitions',tr);closeModal();toast('Added');nav('workflow')}
+function dTr(i){const t=gTr();t.splice(i,1);W('cot_transitions',t);toast('Removed');nav('workflow')}
+
+// WIKI
+function eWL(c){const l=[],r=/\[\[([^\]]+)\]\]/g;let m;while((m=r.exec(c))!==null)l.push(m[1]);return[...new Set(l)]}
+function fWBT(t){return gWP().find(p=>p.title.toLowerCase()===t.toLowerCase())}
+function gWBL(t){const ps=gWP(),bl=[];for(const p of ps){if(eWL(p.content).some(l=>l.toLowerCase()===t.toLowerCase())){const r=new RegExp(`([^.]*\\[\\[${escRx(t)}\\]\\][^.]*)`,'i'),m=p.content.match(r);bl.push({id:p.id,title:p.title,excerpt:m?m[1].replace(/\[\[|\]\]/g,'').trim():''})}}return bl}
+function rWM(c){let h=c;h=h.replace(/\[\[([^\]]+)\]\]/g,(_,t)=>{const g=fWBT(t);return`<a class="wiki-link${g?'':' broken'}" onclick="nav('wiki-page',{tab:'${g?g.id:slugify(t)}'})">${t}</a>`});h=h.replace(/^### (.+)$/gm,'<h3>$1</h3>').replace(/^## (.+)$/gm,'<h2>$1</h2>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/^> (.+)$/gm,'<blockquote>$1</blockquote>');h=h.split('\n\n').map(b=>{b=b.trim();if(!b||b.startsWith('<h')||b.startsWith('<pre')||b.startsWith('<blockquote'))return b;return`<p>${b.replace(/\n/g,'<br>')}</p>`}).join('\n');return h}
+function renderWikiSidebar(sb){const ps=gWP();let h=`<div class="sidebar-section"><div class="sidebar-heading">Wiki</div><div class="sidebar-item ${route.page==='wiki-index'?'active':''}" onclick="nav('wiki-index')">◈ All<span class="cnt">${ps.length}</span></div><div class="sidebar-item ${route.page==='wiki-graph'?'active':''}" onclick="nav('wiki-graph')">◉ Graph</div></div><div class="sidebar-divider"></div><div class="sidebar-section"><div class="sidebar-heading">Pages</div>`;ps.sort((a,b)=>a.title.localeCompare(b.title)).forEach(p=>{h+=`<div class="sidebar-item${route.page==='wiki-page'&&route.tab===p.id?' active':''}" onclick="nav('wiki-page',{tab:'${p.id}'})" style="font-size:12px">${p.title}</div>`});sb.innerHTML=h+`</div>`}
+function renderWikiIndex(el){const ps=gWP(),tl=ps.reduce((s,p)=>s+eWL(p.content).length,0);let h=`<div class="page-header"><div class="page-title">Wiki</div><div class="page-meta">${ps.length} pages · ${tl} links<button class="btn btn-accent btn-sm" onclick="oWE()" style="margin-left:auto">+ Page</button></div></div><div class="index-grid">`;ps.sort((a,b)=>a.title.localeCompare(b.title)).forEach(p=>{const bl=gWBL(p.title),ol=eWL(p.content),ex=p.content.replace(/\[\[([^\]]+)\]\]/g,'$1').replace(/[#*`<>]/g,'').substring(0,120);h+=`<div class="index-card" onclick="nav('wiki-page',{tab:'${p.id}'})"><div class="index-card-title">${p.title}</div><div class="index-card-excerpt">${ex}…</div><div class="index-card-meta">${(p.tags||[]).map(t=>`<span class="tag">${t}</span>`).join('')}<span style="margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--text-muted)">←${bl.length} →${ol.length}</span></div></div>`});el.innerHTML=h+`</div>`}
+function renderWikiPage(el){const p=gWPi(route.tab);if(!p){el.innerHTML=`<div class="empty-state"><h3>Not found</h3><button class="btn btn-accent" onclick="oWE(null,'${route.tab}')">Create</button></div>`;return}const bl=gWBL(p.title);let h=`<div class="page-header"><div class="page-title">${p.title}</div><div class="page-meta"><span>${p.updated||''}</span><span>←${bl.length}</span><button class="btn btn-sm" onclick="oWE('${p.id}')" style="margin-left:auto">Edit</button></div><div style="margin-top:8px">${(p.tags||[]).map(t=>`<span class="tag">${t}</span>`).join(' ')}</div></div><div class="page-body">${rWM(p.content)}</div>`;if(bl.length){h+=`<div class="backlinks-section"><div class="backlinks-heading">Backlinks (${bl.length})</div>`;bl.forEach(b=>{const ex=b.excerpt.replace(new RegExp(escRx(p.title),'gi'),m=>`<span class="hl">${m}</span>`);h+=`<div class="backlink-card" onclick="nav('wiki-page',{tab:'${b.id}'})"><div class="backlink-title">${b.title}</div><div class="backlink-excerpt">${ex}</div></div>`});h+=`</div>`}el.innerHTML=h}
+function renderWikiGraph(el){el.innerHTML=`<div class="page-header"><div class="page-title">Graph</div></div><div class="graph-container"><canvas id="gC"></canvas></div>`;setTimeout(dWG,50)}
+function dWG(){const cv=document.getElementById('gC');if(!cv)return;const ct=cv.parentElement;cv.width=ct.clientWidth*2;cv.height=ct.clientHeight*2;cv.style.width=ct.clientWidth+'px';cv.style.height=ct.clientHeight+'px';const ctx=cv.getContext('2d');ctx.scale(2,2);const W2=ct.clientWidth,H=ct.clientHeight,ps=gWP(),tc={core:'#ff6600',fp:'#44aacc',language:'#88cc44',tools:'#88cc44',product:'#cc88ff',ui:'#ccaa44',design:'#ccaa44',visualization:'#ccaa44'};const nodes=ps.map((p,i)=>{const a=(i/ps.length)*Math.PI*2,r=Math.min(W2,H)*.32;return{id:p.id,title:p.title,x:W2/2+Math.cos(a)*r+(Math.random()-.5)*60,y:H/2+Math.sin(a)*r+(Math.random()-.5)*60,color:tc[(p.tags||[])[0]]||'#666',size:Math.max(4,Math.min(14,4+(gWBL(p.title).length+eWL(p.content).length)*.8)),vx:0,vy:0}});const edges=[];ps.forEach(p=>eWL(p.content).forEach(l=>{const t=fWBT(l);if(t){const s=nodes.find(n=>n.id===p.id),d=nodes.find(n=>n.id===t.id);if(s&&d)edges.push({source:s,target:d})}}));let hv=null;function sim(){for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){const dx=nodes[j].x-nodes[i].x,dy=nodes[j].y-nodes[i].y,d=Math.max(1,Math.sqrt(dx*dx+dy*dy)),f=3000/(d*d);nodes[i].vx-=(dx/d)*f;nodes[i].vy-=(dy/d)*f;nodes[j].vx+=(dx/d)*f;nodes[j].vy+=(dy/d)*f}edges.forEach(e=>{const dx=e.target.x-e.source.x,dy=e.target.y-e.source.y,d=Math.sqrt(dx*dx+dy*dy),f=(d-100)*.01;e.source.vx+=(dx/d)*f;e.source.vy+=(dy/d)*f;e.target.vx-=(dx/d)*f;e.target.vy-=(dy/d)*f});nodes.forEach(n=>{n.vx+=(W2/2-n.x)*.001;n.vy+=(H/2-n.y)*.001;n.vx*=.85;n.vy*=.85;n.x+=n.vx;n.y+=n.vy;n.x=Math.max(40,Math.min(W2-40,n.x));n.y=Math.max(40,Math.min(H-40,n.y))})}function draw(){ctx.clearRect(0,0,W2,H);edges.forEach(e=>{const hl=hv&&(e.source.id===hv.id||e.target.id===hv.id);ctx.beginPath();ctx.moveTo(e.source.x,e.source.y);ctx.lineTo(e.target.x,e.target.y);ctx.strokeStyle=hl?'rgba(255,102,0,.5)':'rgba(255,255,255,.06)';ctx.lineWidth=hl?1.5:.5;ctx.stroke()});nodes.forEach(n=>{const h2=hv&&hv.id===n.id;ctx.beginPath();ctx.arc(n.x,n.y,h2?n.size+3:n.size,0,Math.PI*2);ctx.fillStyle=n.color;if(h2){ctx.shadowColor=n.color;ctx.shadowBlur=12}ctx.fill();ctx.shadowBlur=0;ctx.font=`${h2?12:10}px JetBrains Mono`;ctx.fillStyle=h2?'#fff':'rgba(232,228,222,.6)';ctx.textAlign='center';ctx.fillText(n.title,n.x,n.y+n.size+14)})}let fr=0;(function tick(){if(fr<200){sim();fr++}draw();requestAnimationFrame(tick)})();cv.onmousemove=e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;hv=null;for(const n of nodes)if((mx-n.x)**2+(my-n.y)**2<(n.size+8)**2){hv=n;cv.style.cursor='pointer';break}if(!hv)cv.style.cursor='default'};cv.onclick=()=>{if(hv)nav('wiki-page',{tab:hv.id})}}
+function oWE(id,stub){const p=id?gWPi(id):null;openModal(p?'Edit':'New Page',`<div class="form-group"><label class="form-label">Title</label><input class="form-input" id="weT" value="${p?p.title:(stub?stub.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase()):'')}"></div><div class="form-group"><label class="form-label">Tags</label><input class="form-input" id="weTg" value="${p?(p.tags||[]).join(', '):''}"></div><div class="form-group"><label class="form-label">Content</label><textarea class="form-textarea" id="weC" style="min-height:250px">${p?p.content:''}</textarea><div class="form-hint">[[Page Title]] for links</div></div>`,`<button class="btn" onclick="closeModal()">Cancel</button>${p?`<button class="btn btn-danger" onclick="dWP('${p.id}')">Delete</button>`:''}<button class="btn btn-accent" onclick="sWP('${id||''}')">Save</button>`)}
+function sWP(eid){const t=document.getElementById('weT').value.trim();if(!t){toast('Required',1);return}const tg=document.getElementById('weTg').value.split(',').map(x=>x.trim()).filter(Boolean),c=document.getElementById('weC').value,ps=gWP(),td=ds(new Date);if(eid){const i=ps.findIndex(p=>p.id===eid);if(i>=0){ps[i].title=t;ps[i].tags=tg;ps[i].content=c;ps[i].updated=td}}else{const id=slugify(t);if(ps.find(p=>p.id===id)){toast('Exists',1);return}ps.push({id,title:t,tags:tg,content:c,updated:td})}W('cot_wiki',ps);closeModal();toast('Saved');nav('wiki-page',{tab:eid||slugify(t)})}
+function dWP(id){if(!confirm('Delete?'))return;W('cot_wiki',gWP().filter(p=>p.id!==id));closeModal();toast('Deleted');nav('wiki-index')}
+
+// SEARCH
+const sIn=document.getElementById('searchInput'),sRs=document.getElementById('searchResults');
+sIn.addEventListener('input',()=>{const q=sIn.value.toLowerCase().trim();if(!q){sRs.classList.remove('active');return}const res=[];gWP().forEach(p=>{if(p.title.toLowerCase().includes(q)||p.content.toLowerCase().includes(q))res.push({t:'w',id:p.id,title:'📄 '+p.title,sn:p.content.substring(0,80)})});(S('cot_issues')||[]).forEach(i=>{if(i.title.toLowerCase().includes(q)||i.key.toLowerCase().includes(q))res.push({t:'i',id:i.id,p:i.project,title:'🎫 '+i.key+' '+i.title,sn:(i.description||'').substring(0,80)})});sRs.innerHTML=res.length?res.slice(0,10).map(r=>`<div class="sr-item" onclick="sGo('${r.t}','${r.id}','${r.p||''}');sRs.classList.remove('active');sIn.value=''"><div class="sr-title">${r.title}</div><div class="sr-snippet">${r.sn}</div></div>`).join(''):'<div class="sr-item"><div class="sr-title" style="color:var(--text-muted)">No results</div></div>';sRs.classList.add('active')});
+sIn.addEventListener('blur',()=>setTimeout(()=>sRs.classList.remove('active'),200));
+function sGo(t,id,p){t==='w'?nav('wiki-page',{tab:id}):nav('issue',{projectId:p,issueId:id})}
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();sIn.focus()}if(e.key==='Escape'){closeModal();sRs.classList.remove('active');sIn.blur()}});
+
+initDefaults();render();
+</script>
+</body>
+</html>

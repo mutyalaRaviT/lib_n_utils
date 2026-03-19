@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Claude Chain — Prompt Orchestrator</title>
+<link href="https://fonts.googleapis.com/css2?family=Bitter:ital,wght@0,400;0,700;0,800;1,400&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+<style>
+:root {
+  --bg: #0D0B09;
+  --surface: #161311;
+  --surface2: #1E1A17;
+  --surface3: #262220;
+  --border: #2E2924;
+  --border-h: #3D3630;
+  --text: #E8DFD4;
+  --text2: #A89B8C;
+  --text3: #6B5F53;
+  --accent: #D4845A;
+  --accent2: #E09F3E;
+  --green: #5B9A6F;
+  --green-bg: #1A2E20;
+  --red: #C4554D;
+  --red-bg: #2E1A1A;
+  --blue: #5A8FB4;
+  --blue-bg: #1A2430;
+  --purple: #9B7DB8;
+  --purple-bg: #231A2E;
+  --mono: 'IBM Plex Mono', monospace;
+  --serif: 'Newsreader', serif;
+  --display: 'Bitter', serif;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--mono); background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-h); border-radius: 3px; }
+
+@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+@keyframes slideIn { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: translateY(0) } }
+@keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: 0.5 } }
+@keyframes typing { from { width: 0 } to { width: 100% } }
+@keyframes blink { 0%,100% { border-color: var(--accent) } 50% { border-color: transparent } }
+@keyframes runGlow { 0% { box-shadow: 0 0 0 0 rgba(91,154,111,0.4) } 70% { box-shadow: 0 0 0 8px rgba(91,154,111,0) } 100% { box-shadow: 0 0 0 0 rgba(91,154,111,0) } }
+@keyframes chainPulse { 0%,100% { background-position: 0% 50% } 50% { background-position: 100% 50% } }
+
+/* ═══ LAYOUT ═══ */
+.app { display: grid; grid-template-columns: 280px 1fr 320px; grid-template-rows: 56px 1fr; height: 100vh; }
+.topbar { grid-column: 1 / -1; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 16px; z-index: 10; }
+.sidebar { grid-row: 2; background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto; }
+.main { grid-row: 2; display: flex; flex-direction: column; overflow: hidden; }
+.inspector { grid-row: 2; background: var(--surface); border-left: 1px solid var(--border); overflow-y: auto; }
+
+/* ═══ TOPBAR ═══ */
+.logo { font-family: var(--display); font-size: 18px; font-weight: 800; color: var(--accent); letter-spacing: -0.02em; }
+.logo span { color: var(--text3); font-weight: 400; font-size: 12px; margin-left: 8px; }
+.topbar-sep { width: 1px; height: 24px; background: var(--border); }
+.topbar-tabs { display: flex; gap: 2px; }
+.topbar-tab { padding: 6px 14px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text3); cursor: pointer; border: none; background: none; transition: all 0.2s; }
+.topbar-tab:hover { color: var(--text2); background: var(--surface2); }
+.topbar-tab.active { color: var(--accent); background: var(--surface2); }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.run-btn { padding: 7px 20px; border-radius: 8px; border: 1.5px solid var(--green); background: var(--green-bg); color: var(--green); font-size: 12px; font-weight: 600; cursor: pointer; font-family: var(--mono); transition: all 0.2s; display: flex; align-items: center; gap: 6px; }
+.run-btn:hover { background: var(--green); color: var(--bg); }
+.run-btn.running { animation: runGlow 1.5s infinite; }
+.stop-btn { padding: 7px 14px; border-radius: 8px; border: 1.5px solid var(--red); background: var(--red-bg); color: var(--red); font-size: 12px; font-weight: 600; cursor: pointer; font-family: var(--mono); }
+
+/* ═══ SIDEBAR — ATOM LIBRARY ═══ */
+.sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
+.sidebar-title { font-size: 10px; font-weight: 600; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 12px; }
+.atom-list { display: flex; flex-direction: column; gap: 4px; }
+.atom-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: all 0.15s; border: 1px solid transparent; }
+.atom-item:hover { background: var(--surface2); border-color: var(--border); }
+.atom-item.selected { background: var(--surface3); border-color: var(--border-h); }
+.atom-icon { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+.atom-icon.prompt { background: var(--blue-bg); color: var(--blue); border: 1px solid #2A3A4A; }
+.atom-icon.func { background: var(--purple-bg); color: var(--purple); border: 1px solid #332A3E; }
+.atom-icon.skill { background: #2E2A1A; color: var(--accent2); border: 1px solid #3E361A; }
+.atom-icon.context { background: var(--green-bg); color: var(--green); border: 1px solid #2A3E2A; }
+.atom-icon.test { background: var(--red-bg); color: var(--red); border: 1px solid #3E2A2A; }
+.atom-name { font-size: 12px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atom-type { font-size: 10px; color: var(--text3); }
+.atom-meta { display: flex; flex-direction: column; overflow: hidden; }
+
+.new-atom-btn { width: 100%; padding: 8px; border-radius: 8px; border: 1.5px dashed var(--border-h); background: transparent; color: var(--text3); font-size: 12px; cursor: pointer; font-family: var(--mono); transition: all 0.2s; margin-top: 8px; }
+.new-atom-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(212,132,90,0.05); }
+
+/* ═══ MAIN — CHAIN BUILDER ═══ */
+.chain-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; background: var(--surface); }
+.chain-name-input { font-family: var(--display); font-size: 16px; font-weight: 700; color: var(--text); background: none; border: none; outline: none; flex: 1; }
+.chain-name-input::placeholder { color: var(--text3); }
+
+.chain-canvas { flex: 1; overflow-y: auto; padding: 20px; }
+.chain-nodes { display: flex; flex-direction: column; gap: 0; position: relative; }
+
+.chain-connector { width: 2px; height: 24px; background: var(--border-h); margin-left: 23px; position: relative; }
+.chain-connector::after { content: "▼"; position: absolute; bottom: -2px; left: -5px; font-size: 8px; color: var(--border-h); }
+.chain-connector.active { background: var(--green); }
+.chain-connector.active::after { color: var(--green); }
+
+.chain-node { display: flex; align-items: stretch; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface2); transition: all 0.25s; cursor: pointer; position: relative; }
+.chain-node:hover { border-color: var(--border-h); background: var(--surface3); }
+.chain-node.active { border-color: var(--green); box-shadow: 0 0 20px rgba(91,154,111,0.1); }
+.chain-node.done { border-color: var(--green); opacity: 0.7; }
+.chain-node.error { border-color: var(--red); box-shadow: 0 0 20px rgba(196,85,77,0.1); }
+.chain-node.waiting { border-color: var(--border); opacity: 0.5; }
+
+.node-index { width: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex-shrink: 0; }
+.node-num { font-size: 18px; font-weight: 800; color: var(--text3); font-family: var(--display); }
+.node-status { font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.node-status.idle { color: var(--text3); }
+.node-status.running { color: var(--green); animation: pulse 1.2s infinite; }
+.node-status.done { color: var(--green); }
+.node-status.error { color: var(--red); }
+
+.node-body { flex: 1; min-width: 0; }
+.node-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.node-ref { font-size: 13px; font-weight: 600; color: var(--accent); }
+.node-arrow { color: var(--text3); font-size: 11px; }
+.node-output-name { font-size: 11px; color: var(--text3); background: var(--surface); padding: 2px 8px; border-radius: 4px; }
+
+.node-preview { font-size: 12px; color: var(--text2); line-height: 1.6; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-family: var(--serif); font-style: italic; }
+
+.node-tags { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.node-tag { font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 500; }
+.node-tag.in { background: var(--blue-bg); color: var(--blue); border: 1px solid #2A3A4A; }
+.node-tag.out { background: var(--green-bg); color: var(--green); border: 1px solid #2A3E2A; }
+
+.node-actions { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; opacity: 0; transition: opacity 0.2s; }
+.chain-node:hover .node-actions { opacity: 1; }
+.node-action { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text3); font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; }
+.node-action:hover { border-color: var(--accent); color: var(--accent); }
+
+.add-node-zone { margin-top: 4px; padding: 16px; border-radius: 12px; border: 2px dashed var(--border); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: all 0.2s; color: var(--text3); font-size: 12px; }
+.add-node-zone:hover { border-color: var(--accent); color: var(--accent); background: rgba(212,132,90,0.03); }
+
+/* ═══ TERMINAL PANEL ═══ */
+.terminal-panel { border-top: 1px solid var(--border); background: var(--bg); max-height: 280px; overflow: hidden; display: flex; flex-direction: column; }
+.terminal-header { padding: 8px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0; }
+.terminal-title { font-size: 11px; font-weight: 600; color: var(--text3); letter-spacing: 0.05em; display: flex; align-items: center; gap: 8px; }
+.terminal-dot { width: 7px; height: 7px; border-radius: 50%; }
+.terminal-dot.green { background: var(--green); }
+.terminal-dot.amber { background: var(--accent2); animation: pulse 1s infinite; }
+.terminal-dot.red { background: var(--red); }
+.terminal-body { flex: 1; overflow-y: auto; padding: 12px 16px; font-size: 12px; line-height: 1.8; }
+.t-line { animation: slideIn 0.15s ease; }
+.t-prompt { color: var(--accent); }
+.t-info { color: var(--text3); }
+.t-success { color: var(--green); }
+.t-error { color: var(--red); }
+.t-output { color: var(--text2); }
+.t-ref { color: var(--blue); text-decoration: underline; cursor: pointer; }
+.t-ref:hover { color: var(--accent); }
+
+/* ═══ INSPECTOR — RIGHT PANEL ═══ */
+.insp-section { padding: 16px; border-bottom: 1px solid var(--border); }
+.insp-label { font-size: 10px; font-weight: 600; color: var(--text3); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 10px; }
+.insp-title { font-family: var(--display); font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+.insp-type { font-size: 11px; color: var(--accent); margin-bottom: 12px; }
+.insp-desc { font-size: 13px; color: var(--text2); line-height: 1.7; font-family: var(--serif); }
+
+.insp-code { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px; font-size: 12px; line-height: 1.7; color: var(--text2); white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow-y: auto; }
+.insp-code .keyword { color: var(--accent); }
+.insp-code .string { color: var(--green); }
+.insp-code .comment { color: var(--text3); font-style: italic; }
+.insp-code .ref { color: var(--blue); }
+
+.insp-io { display: flex; flex-direction: column; gap: 8px; }
+.insp-io-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--border); }
+.insp-io-dir { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; width: 28px; }
+.insp-io-dir.in { color: var(--blue); }
+.insp-io-dir.out { color: var(--green); }
+.insp-io-name { font-size: 12px; color: var(--text); }
+.insp-io-type { font-size: 10px; color: var(--text3); margin-left: auto; }
+
+.output-card { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2); margin-bottom: 8px; cursor: pointer; transition: all 0.15s; }
+.output-card:hover { border-color: var(--border-h); }
+.output-card-name { font-size: 12px; font-weight: 600; color: var(--text); }
+.output-card-type { font-size: 10px; color: var(--text3); margin-top: 2px; }
+.output-card-preview { font-size: 11px; color: var(--text2); margin-top: 6px; line-height: 1.5; font-family: var(--serif); }
+
+/* ═══ MODAL ═══ */
+.modal-overlay { position: fixed; inset: 0; background: rgba(13,11,9,0.8); backdrop-filter: blur(8px); z-index: 100; display: flex; align-items: center; justify-content: center; animation: fadeIn 0.15s; }
+.modal-box { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; width: 90%; max-width: 560px; max-height: 85vh; overflow-y: auto; padding: 28px; animation: slideIn 0.25s ease; }
+.modal-title { font-family: var(--display); font-size: 20px; font-weight: 800; color: var(--text); margin-bottom: 4px; }
+.modal-sub { font-size: 13px; color: var(--text3); margin-bottom: 24px; }
+
+.form-group { margin-bottom: 18px; }
+.form-label { font-size: 11px; font-weight: 600; color: var(--text3); letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 8px; display: block; }
+.form-input { width: 100%; background: var(--bg); border: 1.5px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; color: var(--text); font-family: var(--mono); outline: none; transition: border-color 0.2s; }
+.form-input:focus { border-color: var(--accent); }
+.form-input::placeholder { color: var(--text3); }
+textarea.form-input { min-height: 120px; resize: vertical; line-height: 1.7; }
+select.form-input { cursor: pointer; -webkit-appearance: none; }
+
+.form-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.form-chip { padding: 5px 12px; border-radius: 16px; border: 1.5px solid var(--border); background: transparent; color: var(--text2); font-size: 11px; font-weight: 500; cursor: pointer; font-family: var(--mono); transition: all 0.15s; }
+.form-chip:hover { border-color: var(--accent); color: var(--accent); }
+.form-chip.selected { border-color: var(--accent); background: rgba(212,132,90,0.1); color: var(--accent); }
+
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 24px; }
+.btn-secondary { padding: 8px 18px; border-radius: 8px; border: 1.5px solid var(--border); background: transparent; color: var(--text2); font-size: 12px; font-weight: 500; cursor: pointer; font-family: var(--mono); }
+.btn-primary { padding: 8px 22px; border-radius: 8px; border: 1.5px solid var(--accent); background: rgba(212,132,90,0.12); color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer; font-family: var(--mono); transition: all 0.2s; }
+.btn-primary:hover { background: var(--accent); color: var(--bg); }
+
+/* ═══ EMPTY STATE ═══ */
+.empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; text-align: center; padding: 40px; gap: 12px; }
+.empty-icon { font-size: 48px; opacity: 0.3; }
+.empty-title { font-family: var(--display); font-size: 18px; font-weight: 700; color: var(--text3); }
+.empty-desc { font-size: 13px; color: var(--text3); max-width: 300px; line-height: 1.6; font-family: var(--serif); }
+
+/* ═══ RESPONSIVE ═══ */
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 56px 1fr; }
+  .sidebar, .inspector { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ═══════════════════════════════════════════════════════════
+// SEED DATA — Named Atoms (Prompts, Functions, Skills, etc.)
+// ═══════════════════════════════════════════════════════════
+const ATOMS = [
+  // PROMPTS — natural language instructions for Claude
+  { id: "p:parse-sas", name: "parse-sas", type: "prompt", desc: "Parse a SAS file and extract data lineage as structured JSON. Identify all input datasets, transformations, and output targets.", body: "Read the following SAS code and extract a complete data lineage graph.\n\nFor each transformation step, identify:\n- Input datasets (libname.dataset)\n- SQL/DATA step operations\n- Output datasets\n- Column-level lineage where possible\n\nReturn as JSON: { nodes: [...], edges: [...] }\n\nSAS Code:\n{{input:sas_code}}", inputs: ["sas_code"], outputs: ["lineage_json"], tags: ["lineageq","parsing"] },
+
+  { id: "p:gen-sql", name: "gen-sql", type: "prompt", desc: "Generate equivalent Snowflake SQL from a parsed lineage graph. Uses Jinja2 template patterns for reusability.", body: "Given the following data lineage JSON, generate equivalent Snowflake SQL.\n\nUse CTEs for intermediate steps.\nAdd column comments for lineage tracking.\nFollow Snowflake best practices.\n\nLineage:\n{{input:lineage_json}}\n\nOutput the SQL wrapped in ```sql``` blocks.", inputs: ["lineage_json"], outputs: ["sql_code"], tags: ["lineageq","snowflake"] },
+
+  { id: "p:review-code", name: "review-code", type: "prompt", desc: "Review generated code for correctness, edge cases, and performance. Return a structured report.", body: "Review this code for:\n1. Correctness — does it match the source lineage?\n2. Edge cases — NULL handling, empty datasets, type mismatches\n3. Performance — any N+1 patterns, missing indexes\n4. Style — naming conventions, readability\n\nCode:\n{{input:code}}\n\nReturn a JSON report: { score: 0-100, issues: [...], suggestions: [...] }", inputs: ["code"], outputs: ["review_report"], tags: ["quality"] },
+
+  { id: "p:explain-diff", name: "explain-diff", type: "prompt", desc: "Explain the differences between source SAS and generated SQL in plain English for audit reports.", body: "Compare the original SAS logic with the generated SQL and produce a human-readable audit report.\n\nOriginal SAS: {{input:sas_code}}\nGenerated SQL: {{input:sql_code}}\n\nExplain every transformation decision. Flag any semantic differences. Write for a bank auditor audience.", inputs: ["sas_code","sql_code"], outputs: ["audit_report"], tags: ["lineageq","audit"] },
+
+  { id: "p:gen-tests", name: "gen-tests", type: "prompt", desc: "Generate pytest test cases for a given function or SQL transformation.", body: "Generate comprehensive pytest test cases for the following:\n\n{{input:code}}\n\nInclude:\n- Happy path tests\n- Edge cases (nulls, empty, boundary values)\n- Property-based test ideas\n- Integration test skeleton\n\nUse pytest fixtures and parametrize where useful.", inputs: ["code"], outputs: ["test_code"], tags: ["testing"] },
+
+  // FUNCTIONS — code that processes/transforms
+  { id: "f:validate-z3", name: "validate-z3", type: "func", desc: "Run Z3 SMT solver to formally verify lineage path completeness. Returns proof or counterexample.", body: "# Z3 Lineage Validator\n# Input: lineage_json (from parse-sas)\n# Output: validation_result\n\nfrom z3 import *\n\ndef validate_lineage(lineage: dict) -> dict:\n    s = Solver()\n    # ... constraint setup from lineage graph\n    # Every source column must reach a target\n    # No orphan transformations\n    result = s.check()\n    return {\n        'valid': str(result) == 'sat',\n        'proof': str(s.model()) if result == sat else None,\n        'counterexample': str(s.unsat_core()) if result == unsat else None\n    }", inputs: ["lineage_json"], outputs: ["validation_result"], tags: ["lineageq","verification"] },
+
+  { id: "f:diff-report", name: "diff-report", type: "func", desc: "Generate an HTML diff report comparing source and target schemas.", body: "# Schema Diff Report Generator\n# Input: source_schema, target_schema\n# Output: diff_html\n\ndef generate_diff_report(source, target):\n    # Compare column-by-column\n    # Highlight additions, removals, type changes\n    # Output styled HTML report\n    pass", inputs: ["source_schema","target_schema"], outputs: ["diff_html"], tags: ["lineageq","reporting"] },
+
+  // SKILLS — reusable context/expertise blocks
+  { id: "s:snowflake-expert", name: "snowflake-expert", type: "skill", desc: "Deep Snowflake SQL expertise including Native Apps, streams, tasks, and data sharing patterns.", body: "You are a Snowflake SQL expert. You know:\n- Snowflake SQL dialect differences from ANSI\n- Native App framework and stored procedures\n- Streams and tasks for CDC\n- Data sharing and marketplace patterns\n- Performance: clustering keys, search optimization\n- Semi-structured data: VARIANT, FLATTEN\n\nAlways use Snowflake-idiomatic SQL.", inputs: [], outputs: [], tags: ["snowflake"] },
+
+  { id: "s:bank-auditor", name: "bank-auditor", type: "skill", desc: "Regulatory compliance perspective for banking data migrations. SOX, BCBS 239, model risk.", body: "Write from the perspective of a bank regulatory auditor.\nKey frameworks: SOX compliance, BCBS 239 data aggregation, Model Risk Management (SR 11-7).\nEvery data transformation must be:\n- Traceable to source\n- Reproducible\n- Documented with business justification\n- Tested with reconciliation", inputs: [], outputs: [], tags: ["audit","compliance"] },
+
+  { id: "s:fp-patterns", name: "fp-patterns", type: "skill", desc: "Functional programming patterns: catamorphisms, applicatives, recursion schemes for AST manipulation.", body: "Apply functional programming patterns:\n- Prefer pure functions and immutable data\n- Use recursion schemes (cata, ana, hylo) for tree transforms\n- Applicative composition for parallel validation\n- Either/Maybe for error handling, never exceptions\n- Pattern matching over if/else chains", inputs: [], outputs: [], tags: ["fp-patterns","clojure"] },
+
+  // CONTEXTS — data/environment blocks
+  { id: "c:lineageq-arch", name: "lineageq-arch", type: "context", desc: "LineageQ system architecture: parsing → AST → transform → validate → report", body: "LineageQ Architecture:\n\nTier 1: Parsers (SAS, Informatica, Oracle ODI, Teradata)\nTier 2: Universal AST (s-expression based)\nTier 3: Transformers (Snowflake SQL, dbt, PySpark)\nTier 4: Validators (Z3 formal verification, reconciliation)\nTier 5: Reports (audit HTML, lineage visualization)\n\nStack: Clojure (core), Python (ML/integration), React (viz)", inputs: [], outputs: [], tags: ["lineageq"] },
+
+  // TESTS
+  { id: "t:lineage-golden", name: "lineage-golden", type: "test", desc: "Golden test: known SAS → expected lineage JSON. Validates parser correctness.", body: "# Golden test for SAS parser\n# Input: fixtures/sas/sample_etl.sas\n# Expected: fixtures/expected/sample_etl_lineage.json\n\ndef test_golden_lineage():\n    sas = read('fixtures/sas/sample_etl.sas')\n    result = parse_sas(sas)\n    expected = read_json('fixtures/expected/sample_etl_lineage.json')\n    assert result == expected", inputs: ["sas_code"], outputs: ["test_result"], tags: ["lineageq","testing"] },
+];
+
+// ═══════════════════════════════════════════════════════════
+// SEED CHAIN — Example orchestration
+// ═══════════════════════════════════════════════════════════
+const SEED_CHAIN = {
+  name: "SAS → Snowflake Migration",
+  nodes: [
+    { atomId: "s:snowflake-expert", status: "done" },
+    { atomId: "c:lineageq-arch", status: "done" },
+    { atomId: "p:parse-sas", status: "done" },
+    { atomId: "f:validate-z3", status: "active" },
+    { atomId: "p:gen-sql", status: "waiting" },
+    { atomId: "p:review-code", status: "waiting" },
+    { atomId: "p:explain-diff", status: "waiting" },
+    { atomId: "p:gen-tests", status: "idle" },
+  ],
+};
+
+const TERMINAL_LINES = [
+  { type: "prompt", text: "$ claude chain run \"SAS → Snowflake Migration\"" },
+  { type: "info", text: "[1/8] Loading skill: snowflake-expert ✓" },
+  { type: "info", text: "[2/8] Loading context: lineageq-arch ✓" },
+  { type: "info", text: "[3/8] Running prompt: parse-sas" },
+  { type: "output", text: "  → Parsed 47 DATA steps, 12 PROC SQL blocks" },
+  { type: "output", text: "  → Extracted 156 column-level lineage edges" },
+  { type: "success", text: "  ✓ Output saved → lineage_json (3.2KB)" },
+  { type: "info", text: "[4/8] Running func: validate-z3" },
+  { type: "output", text: "  → Building Z3 constraints for 156 edges..." },
+  { type: "output", text: "  → Solver running..." },
+];
+
+// ═══════════════════════════════════════════════════════════
+// TYPE ICONS
+// ═══════════════════════════════════════════════════════════
+const TYPE_ICON = { prompt: "P", func: "ƒ", skill: "S", context: "C", test: "T" };
+const TYPE_LABEL = { prompt: "Prompt", func: "Function", skill: "Skill", context: "Context", test: "Test" };
+const TYPE_CLASS = { prompt: "prompt", func: "func", skill: "skill", context: "context", test: "test" };
+
+// ═══════════════════════════════════════════════════════════
+// COMPONENTS
+// ═══════════════════════════════════════════════════════════
+
+function AtomItem({ atom, selected, onClick }) {
+  return (
+    <div className={`atom-item ${selected ? "selected" : ""}`} onClick={() => onClick(atom)}>
+      <div className={`atom-icon ${TYPE_CLASS[atom.type]}`}>{TYPE_ICON[atom.type]}</div>
+      <div className="atom-meta">
+        <div className="atom-name">{atom.name}</div>
+        <div className="atom-type">{TYPE_LABEL[atom.type]}</div>
+      </div>
+    </div>
+  );
+}
+
+function ChainNode({ node, atom, index, isActive, onClick }) {
+  const statusClass = node.status || "idle";
+  const statusLabel = { idle: "idle", waiting: "queued", active: "running", done: "done", error: "error" };
+
+  return (
+    <div className={`chain-node ${statusClass}`} onClick={() => onClick(atom)}>
+      <div className="node-index">
+        <div className="node-num">{String(index + 1).padStart(2, "0")}</div>
+        <div className={`node-status ${statusClass}`}>{statusLabel[statusClass]}</div>
+      </div>
+      <div className="node-body">
+        <div className="node-top">
+          <span className={`atom-icon ${TYPE_CLASS[atom.type]}`} style={{ width: 22, height: 22, fontSize: 11, borderRadius: 4 }}>{TYPE_ICON[atom.type]}</span>
+          <span className="node-ref">{atom.name}</span>
+          {atom.outputs.length > 0 && (
+            <>
+              <span className="node-arrow">→</span>
+              <span className="node-output-name">{atom.outputs[0]}</span>
+            </>
+          )}
+        </div>
+        <div className="node-preview">{atom.desc}</div>
+        <div className="node-tags">
+          {atom.inputs.map(i => <span key={i} className="node-tag in">← {i}</span>)}
+          {atom.outputs.map(o => <span key={o} className="node-tag out">→ {o}</span>)}
+        </div>
+      </div>
+      <div className="node-actions">
+        <button className="node-action" title="Move up">↑</button>
+        <button className="node-action" title="Remove">×</button>
+        <button className="node-action" title="Move down">↓</button>
+      </div>
+    </div>
+  );
+}
+
+function Terminal({ lines, isRunning }) {
+  const endRef = useRef();
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [lines]);
+
+  return (
+    <div className="terminal-panel">
+      <div className="terminal-header">
+        <div className="terminal-title">
+          <div className={`terminal-dot ${isRunning ? "amber" : lines.length > 0 ? "green" : "red"}`} />
+          TERMINAL
+        </div>
+        <span style={{ fontSize: 11, color: "var(--text3)" }}>
+          {isRunning ? "executing chain..." : "ready"}
+        </span>
+      </div>
+      <div className="terminal-body">
+        {lines.map((line, i) => (
+          <div key={i} className="t-line">
+            <span className={`t-${line.type}`}>{line.text}</span>
+          </div>
+        ))}
+        {isRunning && (
+          <div className="t-line">
+            <span className="t-prompt" style={{ animation: "blink 1s infinite", borderRight: "2px solid var(--accent)", paddingRight: 2 }}>_</span>
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+    </div>
+  );
+}
+
+function Inspector({ atom }) {
+  if (!atom) return (
+    <div className="inspector">
+      <div className="empty-state" style={{ height: "auto", padding: "60px 20px" }}>
+        <div className="empty-icon">◎</div>
+        <div className="empty-title">No atom selected</div>
+        <div className="empty-desc">Click an atom from the library or chain to inspect it.</div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="inspector">
+      <div className="insp-section">
+        <div className="insp-label">Inspecting</div>
+        <div className="insp-title">{atom.name}</div>
+        <div className="insp-type">{TYPE_LABEL[atom.type]} · {atom.tags.join(" · ")}</div>
+        <div className="insp-desc">{atom.desc}</div>
+      </div>
+
+      {(atom.inputs.length > 0 || atom.outputs.length > 0) && (
+        <div className="insp-section">
+          <div className="insp-label">I/O Contract</div>
+          <div className="insp-io">
+            {atom.inputs.map(i => (
+              <div key={i} className="insp-io-item">
+                <span className="insp-io-dir in">IN</span>
+                <span className="insp-io-name">{i}</span>
+                <span className="insp-io-type">any</span>
+              </div>
+            ))}
+            {atom.outputs.map(o => (
+              <div key={o} className="insp-io-item">
+                <span className="insp-io-dir out">OUT</span>
+                <span className="insp-io-name">{o}</span>
+                <span className="insp-io-type">any</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="insp-section">
+        <div className="insp-label">Body / Template</div>
+        <pre className="insp-code">{atom.body}</pre>
+      </div>
+
+      <div className="insp-section">
+        <div className="insp-label">Usage in chains</div>
+        <div style={{ fontSize: 12, color: "var(--text2)", lineHeight: 1.6, fontFamily: "var(--serif)" }}>
+          Reference this atom by name in any chain: <code style={{ color: "var(--accent)", background: "var(--surface2)", padding: "1px 6px", borderRadius: 3 }}>{atom.name}</code>
+        </div>
+        <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "var(--bg)", border: "1px solid var(--border)", fontSize: 12 }}>
+          <span style={{ color: "var(--accent)" }}>$</span> <span style={{ color: "var(--text2)" }}>claude chain add {atom.name}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NewAtomModal({ onClose, onSave }) {
+  const [name, setName] = useState("");
+  const [type, setType] = useState("prompt");
+  const [desc, setDesc] = useState("");
+  const [body, setBody] = useState("");
+  const [inputStr, setInputStr] = useState("");
+  const [outputStr, setOutputStr] = useState("");
+
+  const handleSave = () => {
+    if (!name.trim()) return;
+    onSave({
+      id: `${type[0]}:${name.trim().toLowerCase().replace(/\s+/g,"-")}`,
+      name: name.trim().toLowerCase().replace(/\s+/g,"-"),
+      type,
+      desc: desc.trim(),
+      body: body.trim(),
+      inputs: inputStr.split(",").map(s => s.trim()).filter(Boolean),
+      outputs: outputStr.split(",").map(s => s.trim()).filter(Boolean),
+      tags: [],
+    });
+    onClose();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-box" onClick={e => e.stopPropagation()}>
+        <div className="modal-title">New Atom</div>
+        <div className="modal-sub">Create a reusable building block. Write it once, reference by name forever.</div>
+
+        <div className="form-group">
+          <label className="form-label">Type</label>
+          <div className="form-chips">
+            {Object.entries(TYPE_LABEL).map(([k, v]) => (
+              <button key={k} className={`form-chip ${type === k ? "selected" : ""}`} onClick={() => setType(k)}>
+                {TYPE_ICON[k]} {v}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Name (this is the reference ID)</label>
+          <input className="form-input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. parse-sas, validate-schema, snowflake-expert" />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Description</label>
+          <input className="form-input" value={desc} onChange={e => setDesc(e.target.value)} placeholder="What does this atom do? One line." />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Body / Template</label>
+          <textarea className="form-input" value={body} onChange={e => setBody(e.target.value)} placeholder={"For prompts: the full prompt text with {{input:name}} placeholders\nFor functions: the code\nFor skills: the expertise context\nFor contexts: the background info"} />
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="form-group">
+            <label className="form-label">Inputs (comma-sep)</label>
+            <input className="form-input" value={inputStr} onChange={e => setInputStr(e.target.value)} placeholder="sas_code, schema" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Outputs (comma-sep)</label>
+            <input className="form-input" value={outputStr} onChange={e => setOutputStr(e.target.value)} placeholder="lineage_json, sql_code" />
+          </div>
+        </div>
+
+        <div className="modal-actions">
+          <button className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn-primary" onClick={handleSave}>Create Atom</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AddToChainModal({ atoms, onClose, onAdd }) {
+  const [search, setSearch] = useState("");
+  const filtered = atoms.filter(a =>
+    a.name.includes(search.toLowerCase()) || a.type.includes(search.toLowerCase()) || a.desc.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-box" onClick={e => e.stopPropagation()}>
+        <div className="modal-title">Add to Chain</div>
+        <div className="modal-sub">Pick an atom by name. It's wired automatically by its I/O contract.</div>
+
+        <div className="form-group">
+          <input className="form-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search atoms by name, type, or description..." autoFocus />
+        </div>
+
+        <div style={{ maxHeight: 320, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+          {filtered.map(a => (
+            <div key={a.id} className="atom-item" onClick={() => { onAdd(a); onClose(); }} style={{ padding: 10 }}>
+              <div className={`atom-icon ${TYPE_CLASS[a.type]}`}>{TYPE_ICON[a.type]}</div>
+              <div className="atom-meta" style={{ overflow: "hidden" }}>
+                <div className="atom-name">{a.name}</div>
+                <div className="atom-type" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.desc}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════
+// APP
+// ═══════════════════════════════════════════════════════════
+function App() {
+  const [atoms, setAtoms] = useState(ATOMS);
+  const [chain, setChain] = useState(SEED_CHAIN);
+  const [selected, setSelected] = useState(null);
+  const [activeTab, setActiveTab] = useState("chain");
+  const [showNewAtom, setShowNewAtom] = useState(false);
+  const [showAddNode, setShowAddNode] = useState(false);
+  const [termLines, setTermLines] = useState(TERMINAL_LINES);
+  const [isRunning, setIsRunning] = useState(true);
+
+  // Simulated chain execution
+  useEffect(() => {
+    if (!isRunning) return;
+    const nextLines = [
+      { type: "output", text: "  → Checking 156 edges against completeness invariant..." },
+      { type: "success", text: "  ✓ All lineage paths verified. 0 counterexamples." },
+      { type: "success", text: "  ✓ Output saved → validation_result" },
+      { type: "info", text: "[5/8] Running prompt: gen-sql" },
+      { type: "output", text: "  → Generating Snowflake SQL for 47 transformations..." },
+    ];
+    let i = 0;
+    const interval = setInterval(() => {
+      if (i < nextLines.length) {
+        setTermLines(prev => [...prev, nextLines[i]]);
+        i++;
+      } else {
+        setIsRunning(false);
+        clearInterval(interval);
+      }
+    }, 1800);
+    return () => clearInterval(interval);
+  }, []);
+
+  const addAtom = (atom) => { setAtoms(prev => [...prev, atom]); };
+  const addToChain = (atom) => { setChain(prev => ({ ...prev, nodes: [...prev.nodes, { atomId: atom.id, status: "idle" }] })); };
+
+  const atomMap = {};
+  atoms.forEach(a => atomMap[a.id] = a);
+
+  // Group atoms by type
+  const groups = {};
+  atoms.forEach(a => { (groups[a.type] = groups[a.type] || []).push(a); });
+
+  const sidebarOrder = ["prompt", "func", "skill", "context", "test"];
+
+  return (
+    <div className="app">
+      {/* ═══ TOPBAR ═══ */}
+      <div className="topbar">
+        <div className="logo">Claude Chain <span>v0.1</span></div>
+        <div className="topbar-sep" />
+        <div className="topbar-tabs">
+          <button className={`topbar-tab ${activeTab === "chain" ? "active" : ""}`} onClick={() => setActiveTab("chain")}>Chain Builder</button>
+          <button className={`topbar-tab ${activeTab === "atoms" ? "active" : ""}`} onClick={() => setActiveTab("atoms")}>Atom Library</button>
+        </div>
+        <div className="topbar-right">
+          <button className="stop-btn" onClick={() => setIsRunning(false)}>■ Stop</button>
+          <button className={`run-btn ${isRunning ? "running" : ""}`} onClick={() => { setIsRunning(true); setTermLines([...TERMINAL_LINES]); }}>
+            ▶ {isRunning ? "Running..." : "Run Chain"}
+          </button>
+        </div>
+      </div>
+
+      {/* ═══ SIDEBAR — ATOM LIBRARY ═══ */}
+      <div className="sidebar">
+        {sidebarOrder.map(type => groups[type] && (
+          <div key={type} className="sidebar-section">
+            <div className="sidebar-title">{TYPE_LABEL[type]}s ({groups[type].length})</div>
+            <div className="atom-list">
+              {groups[type].map(a => (
+                <AtomItem key={a.id} atom={a} selected={selected?.id === a.id} onClick={setSelected} />
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="sidebar-section">
+          <button className="new-atom-btn" onClick={() => setShowNewAtom(true)}>+ New Atom</button>
+        </div>
+      </div>
+
+      {/* ═══ MAIN PANEL ═══ */}
+      <div className="main">
+        <div className="chain-header">
+          <input className="chain-name-input" value={chain.name} onChange={e => setChain(prev => ({ ...prev, name: e.target.value }))} placeholder="Untitled Chain..." />
+          <span style={{ fontSize: 11, color: "var(--text3)" }}>{chain.nodes.length} steps</span>
+        </div>
+
+        <div className="chain-canvas">
+          <div className="chain-nodes">
+            {chain.nodes.map((node, i) => {
+              const atom = atomMap[node.atomId];
+              if (!atom) return null;
+              return (
+                <React.Fragment key={i}>
+                  {i > 0 && <div className={`chain-connector ${node.status === "done" || node.status === "active" ? "active" : ""}`} />}
+                  <ChainNode node={node} atom={atom} index={i} onClick={setSelected} />
+                </React.Fragment>
+              );
+            })}
+          </div>
+          <div className="add-node-zone" onClick={() => setShowAddNode(true)}>
+            + Add atom to chain (by name reference)
+          </div>
+        </div>
+
+        <Terminal lines={termLines} isRunning={isRunning} />
+      </div>
+
+      {/* ═══ INSPECTOR ═══ */}
+      <Inspector atom={selected} />
+
+      {/* ═══ MODALS ═══ */}
+      {showNewAtom && <NewAtomModal onClose={() => setShowNewAtom(false)} onSave={addAtom} />}
+      {showAddNode && <AddToChainModal atoms={atoms} onClose={() => setShowAddNode(false)} onAdd={addToChain} />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("app")).render(<App />);
+</script>
+</body>
+</html>

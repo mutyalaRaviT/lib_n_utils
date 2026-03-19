@@ -1,0 +1,1442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CoT Wiki + Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0e0e0e;
+  --surface: #161616;
+  --surface-2: #1e1e1e;
+  --surface-3: #282828;
+  --border: #2a2a2a;
+  --border-hover: #3a3a3a;
+  --text: #e8e4de;
+  --text-dim: #8a8680;
+  --text-muted: #5a5650;
+  --accent: #ff6600;
+  --accent-dim: #cc5200;
+  --accent-glow: rgba(255,102,0,0.08);
+  --link: #ff8833;
+  --link-hover: #ffaa66;
+  --backlink-bg: #1a1510;
+  --tag-bg: #2a2015;
+  --tag-text: #cc8844;
+  --radius: 3px;
+  --mono: 'JetBrains Mono', monospace;
+  --sans: 'DM Sans', sans-serif;
+  --green: #44cc66;
+  --yellow: #ccaa22;
+  --red: #cc4444;
+  --blue: #4488cc;
+  --purple: #9966cc;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);line-height:1.7;font-size:15px;min-height:100vh;overflow:hidden}
+
+/* ====== APP SHELL ====== */
+.app{display:grid;grid-template-columns:240px 1fr;grid-template-rows:48px 1fr;height:100vh;overflow:hidden}
+
+/* ====== TOPBAR ====== */
+.topbar{grid-column:1/-1;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:12px;z-index:100}
+.topbar-logo{font-family:var(--mono);font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);white-space:nowrap;display:flex;align-items:center;gap:8px;cursor:pointer}
+.topbar-logo::before{content:'';display:inline-block;width:7px;height:7px;background:var(--accent);border-radius:50%}
+
+.topbar-nav{display:flex;gap:2px;margin-left:16px}
+.topbar-nav-item{font-family:var(--mono);font-size:11px;font-weight:500;padding:6px 12px;border-radius:var(--radius);color:var(--text-dim);cursor:pointer;transition:all .15s;letter-spacing:.02em}
+.topbar-nav-item:hover{color:var(--text);background:var(--surface-2)}
+.topbar-nav-item.active{color:var(--accent);background:var(--accent-glow)}
+
+.topbar-search{flex:1;max-width:400px;position:relative;margin-left:auto}
+.topbar-search input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:5px 10px 5px 28px;color:var(--text);font-family:var(--mono);font-size:11px;outline:none;transition:border-color .2s}
+.topbar-search input:focus{border-color:var(--accent)}
+.topbar-search input::placeholder{color:var(--text-muted)}
+.topbar-search::before{content:'⌕';position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--text-muted);font-size:13px;pointer-events:none}
+.search-results{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);max-height:320px;overflow-y:auto;display:none;z-index:200;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.search-results.active{display:block}
+.sr-item{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);transition:background .15s}
+.sr-item:hover{background:var(--surface-2)}
+.sr-item:last-child{border-bottom:none}
+.sr-title{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--link)}
+.sr-snippet{font-size:11px;color:var(--text-muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.topbar-actions{display:flex;align-items:center;gap:6px}
+
+/* ====== BUTTONS ====== */
+.btn{font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.04em;padding:4px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface-2);color:var(--text-dim);cursor:pointer;transition:all .15s;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--text)}
+.btn-accent{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
+.btn-accent:hover{background:var(--link);border-color:var(--link);color:#000}
+.btn-sm{padding:3px 8px;font-size:9px}
+.btn-danger{border-color:var(--red);color:var(--red)}
+.btn-danger:hover{background:var(--red);color:#000}
+.btn:disabled{opacity:.35;pointer-events:none}
+
+/* ====== SIDEBAR ====== */
+.sidebar{background:var(--surface);border-right:1px solid var(--border);overflow-y:auto;height:calc(100vh - 48px)}
+.sidebar-section{padding:12px 0}
+.sidebar-heading{font-family:var(--mono);font-size:9px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);padding:0 14px;margin-bottom:4px}
+.sidebar-item{display:flex;align-items:center;gap:6px;padding:4px 14px;cursor:pointer;font-size:12px;color:var(--text-dim);transition:all .15s;border-left:2px solid transparent}
+.sidebar-item:hover{color:var(--text);background:var(--surface-2)}
+.sidebar-item.active{color:var(--accent);border-left-color:var(--accent);background:var(--accent-glow)}
+.sidebar-item .cnt{margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--text-muted);background:var(--surface-3);padding:1px 5px;border-radius:2px}
+.sidebar-divider{height:1px;background:var(--border);margin:4px 14px}
+.sidebar-star{color:var(--text-muted);font-size:10px;cursor:pointer;margin-left:auto}
+.sidebar-star.starred{color:var(--yellow)}
+
+/* ====== MAIN ====== */
+.main{overflow-y:auto;height:calc(100vh - 48px);padding:0}
+.main-inner{padding:28px 40px;max-width:1100px}
+
+/* ====== PAGE HEADERS ====== */
+.page-header{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.page-title{font-family:var(--mono);font-size:24px;font-weight:700;letter-spacing:-.02em;color:var(--text);margin-bottom:4px}
+.page-meta{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:10px;color:var(--text-muted);flex-wrap:wrap}
+
+/* ====== TAGS ====== */
+.tag{font-family:var(--mono);font-size:9px;font-weight:500;letter-spacing:.04em;background:var(--tag-bg);color:var(--tag-text);padding:2px 7px;border-radius:2px;cursor:pointer;transition:background .15s;display:inline-block}
+.tag:hover{background:var(--surface-3)}
+
+/* ====== WIKI CONTENT ====== */
+.page-body{font-size:15px;line-height:1.8}
+.page-body p{margin-bottom:14px}
+.page-body h2{font-family:var(--mono);font-size:15px;font-weight:600;margin:28px 0 10px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+.page-body h3{font-family:var(--mono);font-size:13px;font-weight:600;margin:20px 0 6px;color:var(--text-dim)}
+.page-body code{font-family:var(--mono);font-size:12px;background:var(--surface-2);padding:2px 5px;border-radius:2px;color:var(--accent)}
+.page-body pre{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin:14px 0;overflow-x:auto;font-family:var(--mono);font-size:11px;line-height:1.6;color:var(--text-dim)}
+.page-body blockquote{border-left:3px solid var(--accent);padding:6px 14px;margin:14px 0;background:var(--accent-glow);color:var(--text-dim);font-style:italic}
+.wiki-link{color:var(--link);cursor:pointer;text-decoration:none;border-bottom:1px solid transparent;transition:all .15s}
+.wiki-link:hover{color:var(--link-hover);border-bottom-color:var(--link-hover)}
+.wiki-link.broken{color:var(--red);border-bottom:1px dashed var(--red)}
+
+/* ====== BACKLINKS ====== */
+.backlinks-section{margin-top:40px;padding-top:20px;border-top:1px solid var(--border)}
+.backlinks-heading{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.backlinks-heading::before{content:'←';color:var(--accent)}
+.backlink-card{background:var(--backlink-bg);border:1px solid var(--border);border-radius:var(--radius);padding:10px 14px;margin-bottom:6px;cursor:pointer;transition:all .15s}
+.backlink-card:hover{border-color:var(--accent);background:var(--surface-2)}
+.backlink-title{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--link);margin-bottom:2px}
+.backlink-excerpt{font-size:11px;color:var(--text-muted);line-height:1.5}
+.backlink-excerpt .hl{color:var(--accent);font-weight:500}
+
+/* ====== TABLES ====== */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;user-select:none;white-space:nowrap}
+.tbl th:hover{color:var(--text)}
+.tbl td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+.tbl tr{transition:background .1s}
+.tbl tr:hover{background:var(--surface-2)}
+.tbl .chk{width:30px}
+.tbl .chk input{accent-color:var(--accent)}
+
+/* ====== STATUS BADGES ====== */
+.status-badge{font-family:var(--mono);font-size:10px;font-weight:600;padding:2px 8px;border-radius:2px;display:inline-block;letter-spacing:.03em}
+
+/* ====== PRIORITY ====== */
+.prio{font-family:var(--mono);font-size:10px;font-weight:600;display:inline-flex;align-items:center;gap:3px}
+.prio-critical{color:var(--red)}
+.prio-high{color:#ee7744}
+.prio-medium{color:var(--yellow)}
+.prio-low{color:var(--green)}
+
+/* ====== KANBAN ====== */
+.board{display:flex;gap:12px;overflow-x:auto;padding-bottom:16px;min-height:calc(100vh - 180px)}
+.board-col{min-width:240px;max-width:280px;flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column}
+.board-col-header{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;font-weight:600;color:var(--text-dim)}
+.board-col-header .cnt{font-weight:400;color:var(--text-muted);font-size:10px}
+.board-col-body{padding:8px;flex:1;overflow-y:auto;min-height:60px}
+.board-col-body.drag-over{background:var(--accent-glow);border-radius:0 0 var(--radius) var(--radius)}
+.board-card{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;margin-bottom:6px;cursor:grab;transition:all .15s;user-select:none}
+.board-card:hover{border-color:var(--border-hover);transform:translateY(-1px)}
+.board-card.dragging{opacity:.4;transform:rotate(2deg)}
+.board-card-key{font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:3px}
+.board-card-title{font-size:13px;font-weight:500;color:var(--text);margin-bottom:6px;line-height:1.4}
+.board-card-meta{display:flex;align-items:center;justify-content:space-between;font-size:10px}
+.board-card-assignee{font-family:var(--mono);font-size:10px;color:var(--text-dim);background:var(--surface-3);padding:1px 6px;border-radius:2px}
+
+/* ====== FORMS ====== */
+.form-group{margin-bottom:14px}
+.form-label{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);display:block;margin-bottom:4px}
+.form-input,.form-select,.form-textarea{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;transition:border-color .2s}
+.form-input:focus,.form-select:focus,.form-textarea:focus{border-color:var(--accent)}
+.form-select{cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='%235a5650' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px}
+.form-textarea{resize:vertical;min-height:100px;font-family:var(--sans);line-height:1.6}
+.form-input::placeholder,.form-textarea::placeholder{color:var(--text-muted)}
+.form-row{display:flex;gap:12px}
+.form-row .form-group{flex:1}
+.form-hint{font-size:10px;color:var(--text-muted);margin-top:3px}
+.form-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ====== MODAL ====== */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:500;backdrop-filter:blur(4px)}
+.modal-overlay.active{display:flex;align-items:center;justify-content:center}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:6px;width:90%;max-width:680px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.modal-header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border)}
+.modal-title{font-family:var(--mono);font-size:13px;font-weight:600}
+.modal-close{background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:18px;padding:4px;transition:color .15s}
+.modal-close:hover{color:var(--text)}
+.modal-body{padding:18px;overflow-y:auto;flex:1}
+.modal-footer{display:flex;justify-content:flex-end;gap:6px;padding:14px 18px;border-top:1px solid var(--border)}
+
+/* ====== HISTORY / JOURNAL ====== */
+.journal{margin-top:28px}
+.journal-heading{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px}
+.journal-entry{border-left:2px solid var(--border);padding:0 0 16px 16px;margin-left:6px;position:relative}
+.journal-entry::before{content:'';position:absolute;left:-5px;top:4px;width:8px;height:8px;border-radius:50%;background:var(--surface-3);border:2px solid var(--border)}
+.journal-entry.je-comment::before{background:var(--accent);border-color:var(--accent)}
+.journal-time{font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-bottom:3px}
+.journal-user{color:var(--link);font-weight:500}
+.journal-changes{font-size:12px;color:var(--text-dim);line-height:1.6}
+.journal-change-field{color:var(--text-muted);font-family:var(--mono);font-size:11px}
+.journal-change-old{color:var(--red);text-decoration:line-through;font-size:12px}
+.journal-change-new{color:var(--green);font-size:12px}
+.journal-comment-body{font-size:13px;color:var(--text);background:var(--surface-2);padding:10px 14px;border-radius:var(--radius);margin-top:4px;line-height:1.6}
+
+/* ====== INLINE FILTER BAR ====== */
+.filter-bar{display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.filter-bar .form-input,.filter-bar .form-select{width:auto;min-width:140px;padding:4px 8px;font-size:11px}
+.filter-bar .form-select{padding-right:24px}
+
+/* ====== TOAST ====== */
+.toast{position:fixed;bottom:20px;right:20px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:10px 18px;font-family:var(--mono);font-size:12px;color:var(--text);z-index:600;transform:translateY(80px);opacity:0;transition:all .3s ease}
+.toast.show{transform:translateY(0);opacity:1}
+.toast.error{border-color:var(--red);color:var(--red)}
+.toast.success{border-color:var(--green)}
+
+/* ====== STAT BOXES ====== */
+.stats-row{display:flex;gap:12px;margin-bottom:20px}
+.stat-box{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 18px;flex:1;text-align:center}
+.stat-value{font-family:var(--mono);font-size:24px;font-weight:700;color:var(--accent)}
+.stat-label{font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin-top:2px}
+
+/* ====== INDEX GRID ====== */
+.index-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.index-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;cursor:pointer;transition:all .2s}
+.index-card:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:0 4px 12px rgba(255,102,0,.06)}
+.index-card-title{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--link);margin-bottom:4px}
+.index-card-excerpt{font-size:11px;color:var(--text-muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.index-card-meta{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center}
+
+/* ====== GRAPH ====== */
+.graph-container{width:100%;height:500px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);margin-top:14px;position:relative;overflow:hidden}
+.graph-container canvas{width:100%;height:100%}
+
+/* ====== WORKFLOW ADMIN ====== */
+.wf-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+.wf-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+.wf-card-title{font-family:var(--mono);font-size:12px;font-weight:600;margin-bottom:12px;color:var(--text-dim)}
+.wf-status-list{list-style:none}
+.wf-status-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);font-size:12px}
+.wf-status-item:last-child{border-bottom:none}
+.wf-status-item .drag-handle{color:var(--text-muted);cursor:grab;font-size:10px}
+.wf-status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.wf-transition{display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--border);font-size:11px;font-family:var(--mono)}
+.wf-transition:last-child{border-bottom:none}
+.wf-arrow{color:var(--accent)}
+
+/* ====== PROJECT SELECTOR ====== */
+.project-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:16px}
+.project-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;cursor:pointer;transition:all .2s;position:relative}
+.project-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.project-card-key{font-family:var(--mono);font-size:10px;color:var(--accent);letter-spacing:.08em;font-weight:600}
+.project-card-name{font-size:16px;font-weight:600;margin-top:4px;color:var(--text)}
+.project-card-stats{font-family:var(--mono);font-size:10px;color:var(--text-muted);margin-top:8px}
+.project-card-star{position:absolute;top:14px;right:14px;font-size:14px;cursor:pointer;color:var(--text-muted);transition:color .15s}
+.project-card-star.starred{color:var(--yellow)}
+.project-card-star:hover{color:var(--yellow)}
+
+/* empty state */
+.empty-state{text-align:center;padding:60px 20px;color:var(--text-dim)}
+.empty-state h3{font-family:var(--mono);font-size:16px;margin-bottom:8px;color:var(--text)}
+.empty-state p{font-size:13px;color:var(--text-muted);margin-bottom:20px}
+
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--border-hover)}
+
+/* tab set */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.tab{font-family:var(--mono);font-size:11px;padding:8px 14px;cursor:pointer;color:var(--text-dim);border-bottom:2px solid transparent;transition:all .15s;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-logo" onclick="goHome()">CoT</div>
+    <nav class="topbar-nav" id="topNav"></nav>
+    <div class="topbar-search">
+      <input type="text" id="searchInput" placeholder="Search... (Ctrl+K)" autocomplete="off">
+      <div class="search-results" id="searchResults"></div>
+    </div>
+    <div class="topbar-actions" id="topActions"></div>
+  </header>
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main" id="main"><div class="main-inner" id="mc"></div></main>
+</div>
+
+<!-- MODAL -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title" id="modalTitle"></div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-footer" id="modalFooter"></div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ================================================
+// STORAGE & DATA
+// ================================================
+const S = key => JSON.parse(localStorage.getItem(key) || 'null');
+const W = (key, val) => localStorage.setItem(key, JSON.stringify(val));
+
+// Current user
+const CURRENT_USER = { id: 'ravi', name: 'Ravi', role: 'admin' };
+
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function now() { return new Date().toISOString(); }
+function shortDate(iso) { if (!iso) return ''; const d = new Date(iso); return d.toLocaleDateString('en-US', { month:'short', day:'numeric' }); }
+function fullDate(iso) { if (!iso) return ''; const d = new Date(iso); return d.toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }); }
+function slugify(t) { return t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+function escRx(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+// ================================================
+// DEFAULT DATA
+// ================================================
+function initDefaults() {
+  if (!S('cot_projects')) {
+    W('cot_projects', [
+      { id: 'lineageq', key: 'LQ', name: 'LineageQ', created: now() },
+      { id: 'cot-engine', key: 'COT', name: 'CoT Engine', created: now() }
+    ]);
+  }
+  if (!S('cot_favorites')) W('cot_favorites', ['lineageq']);
+  // Default statuses
+  if (!S('cot_statuses')) {
+    W('cot_statuses', [
+      { id: 'open', name: 'Open', color: '#4488cc', category: 'todo', order: 0, isDefault: true },
+      { id: 'in-progress', name: 'In Progress', color: '#cc8822', category: 'wip', order: 1 },
+      { id: 'review', name: 'Review', color: '#9966cc', category: 'wip', order: 2 },
+      { id: 'done', name: 'Done', color: '#44cc66', category: 'done', order: 3 },
+      { id: 'closed', name: 'Closed', color: '#666666', category: 'done', order: 4 }
+    ]);
+  }
+  // Default workflow transitions
+  if (!S('cot_transitions')) {
+    W('cot_transitions', [
+      { from: 'open', to: 'in-progress', role: 'any' },
+      { from: 'in-progress', to: 'review', role: 'any' },
+      { from: 'in-progress', to: 'open', role: 'any' },
+      { from: 'review', to: 'done', role: 'any' },
+      { from: 'review', to: 'in-progress', role: 'any' },
+      { from: 'done', to: 'closed', role: 'admin' },
+      { from: 'done', to: 'open', role: 'any' },
+      { from: 'closed', to: 'open', role: 'admin' }
+    ]);
+  }
+  // Seed issues
+  if (!S('cot_issues')) {
+    const issues = [
+      { id: uid(), project: 'lineageq', key: 'LQ-1', title: 'Implement Snowflake Docker connector', description: 'Build the Docker-based Snowflake lineage extraction pipeline.\n\nShould support:\n- Metadata extraction\n- dbt model parsing\n- Column-level lineage', status: 'in-progress', assignee: 'ravi', priority: 'critical', tags: ['snowflake','docker'], created: '2026-02-01T10:00:00Z', updated: '2026-02-15T14:30:00Z', seq: 1 },
+      { id: uid(), project: 'lineageq', key: 'LQ-2', title: 'dbt model lineage extraction', description: 'Parse dbt project files (YAML + SQL) and extract model-to-model and column-level lineage.', status: 'open', assignee: 'ravi', priority: 'high', tags: ['dbt','parsing'], created: '2026-02-03T09:00:00Z', updated: '2026-02-12T11:00:00Z', seq: 2 },
+      { id: uid(), project: 'lineageq', key: 'LQ-3', title: 'Z3 validation layer for lineage correctness', description: 'Integrate Z3 solver to formally verify extracted lineage graphs are semantically complete.', status: 'open', assignee: '', priority: 'high', tags: ['z3','verification'], created: '2026-02-05T08:00:00Z', updated: '2026-02-10T16:00:00Z', seq: 3 },
+      { id: uid(), project: 'lineageq', key: 'LQ-4', title: 'Gap analysis report generator', description: 'Generate reports showing coverage gaps in extracted lineage vs expected lineage.', status: 'open', assignee: '', priority: 'medium', tags: ['reporting'], created: '2026-02-06T10:00:00Z', updated: '2026-02-08T10:00:00Z', seq: 4 },
+      { id: uid(), project: 'lineageq', key: 'LQ-5', title: 'Redshift connector design', description: 'Design the Redshift lineage extraction approach. Research metadata catalog APIs.', status: 'open', assignee: '', priority: 'low', tags: ['redshift'], created: '2026-02-07T09:00:00Z', updated: '2026-02-07T09:00:00Z', seq: 5 },
+      { id: uid(), project: 'lineageq', key: 'LQ-6', title: 'Fly.io deployment configuration', description: 'Set up Fly.io deployment with Clojure GraalVM service, Elixir Phoenix web, and Postgres.', status: 'open', assignee: '', priority: 'low', tags: ['deployment','fly.io'], created: '2026-02-08T10:00:00Z', updated: '2026-02-08T10:00:00Z', seq: 6 },
+      { id: uid(), project: 'cot-engine', key: 'COT-1', title: 'Prompt tree data structure', description: 'Define the core data structure for nested prompt trees. Implement fold/catamorphism operations.', status: 'in-progress', assignee: 'ravi', priority: 'critical', tags: ['core','fp'], created: '2026-02-02T10:00:00Z', updated: '2026-02-14T18:00:00Z', seq: 1 },
+      { id: uid(), project: 'cot-engine', key: 'COT-2', title: 'Agent routing engine', description: 'Build the skill-matching router that dispatches composed prompts to the right agent.', status: 'open', assignee: 'ravi', priority: 'high', tags: ['agents','core'], created: '2026-02-04T11:00:00Z', updated: '2026-02-11T15:00:00Z', seq: 2 },
+      { id: uid(), project: 'cot-engine', key: 'COT-3', title: 'Skill registry + descriptor format', description: 'Design the skill descriptor schema and implement the registry with matching algorithm.', status: 'open', assignee: '', priority: 'medium', tags: ['skills'], created: '2026-02-06T09:00:00Z', updated: '2026-02-09T12:00:00Z', seq: 3 },
+      { id: uid(), project: 'cot-engine', key: 'COT-4', title: 'TE-inspired UI shell', description: 'Build the main UI frame with Teenage Engineering aesthetic. Vanilla JS + Alpine.js.', status: 'review', assignee: 'ravi', priority: 'medium', tags: ['ui','design'], created: '2026-02-08T14:00:00Z', updated: '2026-02-13T10:00:00Z', seq: 4 },
+    ];
+    W('cot_issues', issues);
+  }
+  if (!S('cot_journal')) W('cot_journal', []);
+  if (!S('cot_saved_views')) W('cot_saved_views', []);
+  initWikiDefaults();
+}
+
+// ================================================
+// WIKI SEED DATA
+// ================================================
+function initWikiDefaults() {
+  if (S('cot_wiki')) return;
+  W('cot_wiki', [
+    { id:'cot-engine-wiki', title:'CoT Engine', tags:['core','architecture'], content:'The Chain of Thought Engine is the central orchestration system combining [[Nested Prompt Composition]], [[Agent Orchestration]], and [[Skill Intelligence]] into a unified framework for AI-assisted development.\n\n## Design Philosophy\n\nPrompts as composable, first-class values — inspired by [[Applicative Functors]] and monadic composition.\n\n## Core Components\n\n1. **Prompt Composer** — tree-structured prompt nesting. See [[Nested Prompt Composition]].\n2. **Agent Router** — dispatches to agents via skill matching. See [[Agent Orchestration]].\n3. **Skill Registry** — capability catalog. See [[Skill Intelligence]].\n\n## Integration with LineageQ\n\nPowers [[LineageQ]]\'s automated audit report generation and [[SQL Lineage Visualization]].', updated:'2026-02-15' },
+    { id:'nested-prompt-composition', title:'Nested Prompt Composition', tags:['core','prompts'], content:'Building complex prompts by composing smaller fragments in a tree structure. Core pattern in the [[CoT Engine]].\n\n## Tree Structure\n\n<pre>\nRoot Prompt (synthesis)\n├── Context Prompt\n│   ├── Schema Extraction\n│   └── Business Rules\n├── Task Prompt\n└── Format Prompt\n</pre>\n\n## Relation to FP\n\nMaps to [[Catamorphisms]] — folding a tree into a single result. [[Applicative Functors]] enable parallel sub-tree evaluation.\n\n## Implementation\n\nExploring vanilla JS and [[Clojure]] for backend variant leveraging homoiconicity.', updated:'2026-02-14' },
+    { id:'agent-orchestration', title:'Agent Orchestration', tags:['core','agents'], content:'Subsystem of [[CoT Engine]] for routing composed prompts and managing multi-agent workflows.\n\n## Patterns\n\n**Sequential Pipeline** — parse → validate → transform → emit.\n**Parallel Fan-Out** — multiple agents, results merged.\n**Hierarchical Delegation** — supervisor breaks down tasks.\n\n## Skill Matching\n\nQueries [[Skill Intelligence]] for best agent per sub-task.\n\n## Elixir Inspiration\n\nDraws from [[Elixir]]\'s OTP supervision trees. Each agent is a supervised process.', updated:'2026-02-13' },
+    { id:'skill-intelligence', title:'Skill Intelligence', tags:['core','skills'], content:'Capability-matching layer of [[CoT Engine]]. Maintains registry of skills, routes tasks to appropriate agents.\n\n## Skill Descriptors\n\nCapability name, I/O types, context requirements, confidence thresholds. Analogous to type signatures in [[Haskell]].\n\n## Composition\n\nSkills compose into DAGs — mirrors [[Nested Prompt Composition]] at the capability level.\n\n## Dynamic Discovery\n\nRuntime registration for [[LineageQ]] parser skills (SAS, Informatica, Oracle ODI, Teradata).', updated:'2026-02-12' },
+    { id:'lineageq-wiki', title:'LineageQ', tags:['product','company'], content:'Data lineage company serving banks and insurance companies. Extracts automated audit reports from legacy systems.\n\n## Supported Systems\n\nSAS, Informatica, Oracle ODI, Teradata, Snowflake (including [[dbt Models]]), Redshift (planned).\n\n## Architecture\n\n[[Clojure]] backend with Instaparse. [[CoT Engine]] powers the reasoning layer.\n\n## Correctness\n\n99.9% via [[Z3 Solver]] validation and FP approaches.\n\n## Visualization\n\n[[SQL Lineage Visualization]] with React Flow, D3.js, Cytoscape.js.', updated:'2026-02-10' },
+    { id:'sql-lineage-visualization', title:'SQL Lineage Visualization', tags:['visualization','ui'], content:'Graph-based UI for data lineage from [[LineageQ]].\n\n## Libraries\n\n**React Flow** — interactive editor view.\n**D3.js** — custom column-level layouts.\n**Cytoscape.js** — large graph analysis (1000+ nodes).\n\n## Integration with CoT\n\n[[CoT Engine]] generates natural language explanations of data flows.', updated:'2026-02-11' },
+    { id:'teenage-engineering-design', title:'Teenage Engineering Design', tags:['design','ui'], content:'Aesthetic direction for [[CoT Engine]] and [[LineageQ]] interfaces.\n\n## Principles\n\nIndustrial minimalism, hardware metaphor, monospace typography, warm neutrals + orange accent, grid discipline.\n\n## Implementation\n\nCSS custom properties, vanilla JS + [[Alpine.js]], minimal dependencies.', updated:'2026-02-09' },
+    { id:'recursion-schemes', title:'Recursion Schemes', tags:['fp','theory'], content:'Structured traversal/transformation patterns for recursive data. Foundation for [[CoT Engine]] prompt composition.\n\n## Key Schemes\n\n**Catamorphism (fold)** — bottom-up collapse. See [[Catamorphisms]].\n**Anamorphism (unfold)** — top-down build from seed. Used in [[Agent Orchestration]].\n**Hylomorphism** — unfold then fold.\n\n## SQL Parsing\n\nIn [[LineageQ]], SQL ASTs processed via catamorphisms.', updated:'2026-02-08' },
+    { id:'catamorphisms', title:'Catamorphisms', tags:['fp','theory'], content:'Generalized fold for arbitrary recursive structures. Most used [[Recursion Schemes]] pattern.\n\n## Use in Prompt Folding\n\n[[Nested Prompt Composition]] uses catamorphism to fold prompt tree into final string. Each node type has its own algebra.', updated:'2026-02-07' },
+    { id:'applicative-functors', title:'Applicative Functors', tags:['fp','theory'], content:'Enable independent effectful computations to combine. Key for [[CoT Engine]] parallel evaluation.\n\n## Why Over Monads\n\nMonads are sequential. Applicatives allow parallel dispatch in [[Agent Orchestration]].\n\n## Validation\n\nIn [[LineageQ]], applicatives collect all validation errors instead of stopping at first.', updated:'2026-02-06' },
+    { id:'clojure-wiki', title:'Clojure', tags:['language','tools'], content:'Primary backend for [[LineageQ]]. Potential for [[CoT Engine]] prompt composition.\n\n## Why Clojure\n\nHomoiconicity — prompts as data structures. Instaparse for grammar-to-parser. Immutability aligns with FP correctness.\n\n## Hybrid Architecture\n\nClojure for code-as-data + [[Elixir]] for concurrency and web serving.', updated:'2026-02-05' },
+    { id:'elixir-wiki', title:'Elixir', tags:['language','tools'], content:'Concurrency and web layer alongside [[Clojure]]. Inspiration for [[Agent Orchestration]].\n\n## OTP in CoT\n\nGenServer → agents, Supervisor → orchestrator, Task → parallel evaluations ([[Applicative Functors]]), Registry → [[Skill Intelligence]].', updated:'2026-02-04' },
+    { id:'haskell-wiki', title:'Haskell', tags:['language','tools'], content:'Theoretical foundation for [[Recursion Schemes]], [[Applicative Functors]], and [[CoT Engine]] design.\n\n## Z3 Integration\n\nSBV library provides clean [[Z3 Solver]] interface for [[LineageQ]] verification.', updated:'2026-02-03' },
+    { id:'z3-solver', title:'Z3 Solver', tags:['verification','tools'], content:'Theorem prover for formally verifying [[LineageQ]] lineage correctness.\n\n## Application\n\nVerifies parsed lineage graphs are semantically complete. Sits between parser output and [[SQL Lineage Visualization]].', updated:'2026-02-02' },
+    { id:'alpine-js', title:'Alpine.js', tags:['tools','ui'], content:'Lightweight reactivity for [[CoT Engine]] UI. Aligns with [[Teenage Engineering Design]] philosophy.\n\n## Usage\n\nPrompt tree visualization state, [[Skill Intelligence]] filtering, agent dashboard.', updated:'2026-02-01' },
+    { id:'dbt-models', title:'dbt Models', tags:['product','data'], content:'Key target for [[LineageQ]] Snowflake implementation.\n\n## Lineage Extraction\n\nParse ref()/source() macros for dependency graphs. [[CoT Engine]] assists analyzing complex multi-CTE queries.\n\n## Docker\n\nContainerized Snowflake + dbt extraction. Validated with [[Z3 Solver]].', updated:'2026-01-30' },
+  ]);
+}
+
+// ================================================
+// GETTERS
+// ================================================
+const getProjects = () => S('cot_projects') || [];
+const getStatuses = () => (S('cot_statuses') || []).sort((a,b) => a.order - b.order);
+const getTransitions = () => S('cot_transitions') || [];
+const getIssues = (projId) => { const all = S('cot_issues') || []; return projId ? all.filter(i => i.project === projId) : all; };
+const getIssue = (id) => (S('cot_issues') || []).find(i => i.id === id);
+const getJournal = (issueId) => (S('cot_journal') || []).filter(j => j.issueId === issueId).sort((a,b) => a.time.localeCompare(b.time));
+const getFavorites = () => S('cot_favorites') || [];
+const getSavedViews = () => S('cot_saved_views') || [];
+const getWikiPages = () => S('cot_wiki') || [];
+const getWikiPage = (id) => getWikiPages().find(p => p.id === id);
+const getStatusById = (id) => getStatuses().find(s => s.id === id);
+
+function getAllowedTransitions(fromStatusId) {
+  const trans = getTransitions();
+  return trans.filter(t => t.from === fromStatusId && (t.role === 'any' || t.role === CURRENT_USER.role)).map(t => t.to);
+}
+
+function nextIssueKey(projId) {
+  const proj = getProjects().find(p => p.id === projId);
+  if (!proj) return 'X-1';
+  const issues = getIssues(projId);
+  const maxSeq = issues.reduce((m, i) => Math.max(m, i.seq || 0), 0);
+  return `${proj.key}-${maxSeq + 1}`;
+}
+
+// ================================================
+// MUTATORS
+// ================================================
+function saveIssue(issue) {
+  const all = S('cot_issues') || [];
+  const idx = all.findIndex(i => i.id === issue.id);
+  if (idx >= 0) all[idx] = issue; else all.push(issue);
+  W('cot_issues', all);
+}
+
+function addJournalEntry(issueId, type, data) {
+  const j = S('cot_journal') || [];
+  j.push({ id: uid(), issueId, type, data, user: CURRENT_USER.name, time: now() });
+  W('cot_journal', j);
+}
+
+function updateIssueField(issueId, field, newValue) {
+  const issue = getIssue(issueId);
+  if (!issue) return;
+  const oldValue = issue[field];
+  if (oldValue === newValue) return;
+  if (field === 'status') {
+    const allowed = getAllowedTransitions(issue.status);
+    if (!allowed.includes(newValue)) { toast('Transition not allowed', true); return false; }
+  }
+  issue[field] = newValue;
+  issue.updated = now();
+  saveIssue(issue);
+  addJournalEntry(issueId, 'change', { field, from: oldValue, to: newValue });
+  return true;
+}
+
+// ================================================
+// TOAST
+// ================================================
+let toastTimer;
+function toast(msg, isError) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (isError ? ' error' : ' success');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.className = 'toast', 2500);
+}
+
+// ================================================
+// MODAL
+// ================================================
+function openModal(title, bodyHtml, footerHtml) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = bodyHtml;
+  document.getElementById('modalFooter').innerHTML = footerHtml || '';
+  document.getElementById('modal').classList.add('active');
+}
+function closeModal() { document.getElementById('modal').classList.remove('active'); }
+
+// ================================================
+// ROUTING
+// ================================================
+let route = { page: 'projects', projectId: null, issueId: null, tab: null };
+let filters = { status: [], assignee: '', search: '', sort: 'updated' };
+
+function nav(page, opts = {}) {
+  route = { page, projectId: opts.projectId || route.projectId, issueId: opts.issueId || null, tab: opts.tab || null };
+  render();
+}
+
+function goHome() { nav('projects', { projectId: null }); }
+
+// ================================================
+// RENDER ORCHESTRATOR
+// ================================================
+function render() {
+  renderTopNav();
+  renderSidebar();
+  const mc = document.getElementById('mc');
+  switch (route.page) {
+    case 'projects': renderProjects(mc); break;
+    case 'issues': renderIssues(mc); break;
+    case 'issue': renderIssueDetail(mc); break;
+    case 'board': renderBoard(mc); break;
+    case 'workflow': renderWorkflow(mc); break;
+    case 'wiki-index': renderWikiIndex(mc); break;
+    case 'wiki-page': renderWikiPage(mc); break;
+    case 'wiki-graph': renderWikiGraph(mc); break;
+    default: renderProjects(mc);
+  }
+}
+
+function renderTopNav() {
+  const n = document.getElementById('topNav');
+  const a = document.getElementById('topActions');
+  if (!route.projectId || route.page === 'projects') {
+    n.innerHTML = `
+      <div class="topbar-nav-item ${route.page==='projects'?'active':''}" onclick="nav('projects')">Projects</div>
+      <div class="topbar-nav-item ${route.page==='wiki-index'?'active':''}" onclick="nav('wiki-index')">Wiki</div>
+      <div class="topbar-nav-item ${route.page==='wiki-graph'?'active':''}" onclick="nav('wiki-graph')">Graph</div>
+    `;
+    a.innerHTML = `<button class="btn btn-accent" onclick="openNewProjectModal()">+ Project</button>`;
+  } else {
+    const proj = getProjects().find(p => p.id === route.projectId);
+    const pn = proj ? proj.name : '';
+    n.innerHTML = `
+      <div class="topbar-nav-item" onclick="nav('projects',{projectId:null})" style="color:var(--text-muted)">← Projects</div>
+      <div class="topbar-nav-item" style="color:var(--accent);font-weight:600;pointer-events:none">${pn}</div>
+      <div class="topbar-nav-item ${route.page==='issues'?'active':''}" onclick="nav('issues')">Issues</div>
+      <div class="topbar-nav-item ${route.page==='board'?'active':''}" onclick="nav('board')">Board</div>
+      <div class="topbar-nav-item ${route.page==='wiki-index'?'active':''}" onclick="nav('wiki-index')">Wiki</div>
+      ${CURRENT_USER.role==='admin'?`<div class="topbar-nav-item ${route.page==='workflow'?'active':''}" onclick="nav('workflow')">Workflow</div>`:''}
+    `;
+    a.innerHTML = `<button class="btn btn-accent" onclick="openNewIssueModal()">+ Issue</button>`;
+  }
+}
+
+// ================================================
+// SIDEBAR
+// ================================================
+function renderSidebar() {
+  const sb = document.getElementById('sidebar');
+  if (route.page === 'wiki-index' || route.page === 'wiki-page' || route.page === 'wiki-graph') {
+    renderWikiSidebar(sb); return;
+  }
+  if (!route.projectId || route.page === 'projects') {
+    const projs = getProjects();
+    const favs = getFavorites();
+    const starred = projs.filter(p => favs.includes(p.id));
+    const rest = projs.filter(p => !favs.includes(p.id));
+    let h = '';
+    if (starred.length) {
+      h += `<div class="sidebar-section"><div class="sidebar-heading">Favorites</div>`;
+      starred.forEach(p => { h += `<div class="sidebar-item" onclick="nav('issues',{projectId:'${p.id}'})">${p.name} <span class="cnt">${p.key}</span></div>`; });
+      h += `</div><div class="sidebar-divider"></div>`;
+    }
+    h += `<div class="sidebar-section"><div class="sidebar-heading">All Projects</div>`;
+    projs.forEach(p => { h += `<div class="sidebar-item" onclick="nav('issues',{projectId:'${p.id}'})">${p.name} <span class="cnt">${getIssues(p.id).length}</span></div>`; });
+    h += `</div>`;
+    sb.innerHTML = h;
+  } else {
+    const issues = getIssues(route.projectId);
+    const statuses = getStatuses();
+    let h = `<div class="sidebar-section"><div class="sidebar-heading">By Status</div>`;
+    statuses.forEach(s => {
+      const cnt = issues.filter(i => i.status === s.id).length;
+      h += `<div class="sidebar-item" onclick="filters.status=['${s.id}'];nav('issues')"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${s.color};margin-right:4px"></span>${s.name}<span class="cnt">${cnt}</span></div>`;
+    });
+    h += `</div><div class="sidebar-divider"></div>`;
+    // Saved views
+    const views = getSavedViews().filter(v => v.projectId === route.projectId);
+    if (views.length) {
+      h += `<div class="sidebar-section"><div class="sidebar-heading">Saved Views</div>`;
+      views.forEach(v => {
+        h += `<div class="sidebar-item" onclick="loadSavedView('${v.id}')">${v.name}</div>`;
+      });
+      h += `</div><div class="sidebar-divider"></div>`;
+    }
+    // Recent issues
+    const recent = [...issues].sort((a,b) => b.updated.localeCompare(a.updated)).slice(0, 8);
+    h += `<div class="sidebar-section"><div class="sidebar-heading">Recent</div>`;
+    recent.forEach(i => {
+      const active = route.issueId === i.id ? ' active' : '';
+      h += `<div class="sidebar-item${active}" onclick="nav('issue',{issueId:'${i.id}'})" style="font-size:11px"><span style="color:var(--text-muted);font-family:var(--mono);font-size:10px;margin-right:4px">${i.key}</span>${i.title.substring(0,28)}${i.title.length>28?'…':''}</div>`;
+    });
+    h += `</div>`;
+    sb.innerHTML = h;
+  }
+}
+
+// ================================================
+// 1) PROJECT SELECTOR
+// ================================================
+function renderProjects(el) {
+  const projs = getProjects();
+  const favs = getFavorites();
+  if (projs.length === 0) {
+    el.innerHTML = `<div class="empty-state"><h3>No projects yet</h3><p>Create your first project to start tracking issues.</p><button class="btn btn-accent" onclick="openNewProjectModal()">Create Project</button></div>`;
+    return;
+  }
+  let h = `<div class="page-header"><div class="page-title">Projects</div><div class="page-meta">${projs.length} project${projs.length!==1?'s':''}</div></div>`;
+  h += `<div class="project-grid">`;
+  const sorted = [...projs].sort((a,b) => { const af = favs.includes(a.id)?0:1; const bf = favs.includes(b.id)?0:1; return af-bf || a.name.localeCompare(b.name); });
+  sorted.forEach(p => {
+    const issues = getIssues(p.id);
+    const open = issues.filter(i => { const s = getStatusById(i.status); return s && s.category !== 'done'; }).length;
+    const isFav = favs.includes(p.id);
+    h += `<div class="project-card" onclick="nav('issues',{projectId:'${p.id}'})">
+      <div class="project-card-star ${isFav?'starred':''}" onclick="event.stopPropagation();toggleFav('${p.id}')">${isFav?'★':'☆'}</div>
+      <div class="project-card-key">${p.key}</div>
+      <div class="project-card-name">${p.name}</div>
+      <div class="project-card-stats">${issues.length} issues · ${open} open</div>
+    </div>`;
+  });
+  h += `</div>`;
+  el.innerHTML = h;
+}
+
+function toggleFav(projId) {
+  let favs = getFavorites();
+  if (favs.includes(projId)) favs = favs.filter(f => f !== projId);
+  else favs.push(projId);
+  W('cot_favorites', favs);
+  render();
+}
+
+function openNewProjectModal() {
+  openModal('New Project', `
+    <div class="form-group"><label class="form-label">Project Name</label><input class="form-input" id="npName" placeholder="My Project"></div>
+    <div class="form-group"><label class="form-label">Key (2-5 chars)</label><input class="form-input" id="npKey" placeholder="PRJ" maxlength="5" style="text-transform:uppercase"></div>
+  `, `<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="createProject()">Create</button>`);
+  document.getElementById('npName').focus();
+  document.getElementById('npName').addEventListener('input', () => {
+    const name = document.getElementById('npName').value.trim();
+    const keyEl = document.getElementById('npKey');
+    if (!keyEl._touched) keyEl.value = name.substring(0, 4).toUpperCase().replace(/[^A-Z]/g, '');
+  });
+  document.getElementById('npKey').addEventListener('input', function() { this._touched = true; this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+}
+
+function createProject() {
+  const name = document.getElementById('npName').value.trim();
+  const key = document.getElementById('npKey').value.trim().toUpperCase();
+  if (!name || !key) { toast('Name and key required', true); return; }
+  if (key.length < 2) { toast('Key must be 2-5 chars', true); return; }
+  const projs = getProjects();
+  if (projs.find(p => p.key === key)) { toast('Key already exists', true); return; }
+  const id = slugify(name);
+  if (projs.find(p => p.id === id)) { toast('Project name conflict', true); return; }
+  projs.push({ id, key, name, created: now() });
+  W('cot_projects', projs);
+  closeModal();
+  toast('Project created');
+  nav('issues', { projectId: id });
+}
+
+// ================================================
+// 2) ISSUE LIST
+// ================================================
+function renderIssues(el) {
+  const issues = getIssues(route.projectId);
+  const statuses = getStatuses();
+  const proj = getProjects().find(p => p.id === route.projectId);
+
+  // Filter
+  let filtered = [...issues];
+  if (filters.status.length) filtered = filtered.filter(i => filters.status.includes(i.status));
+  if (filters.assignee === 'me') filtered = filtered.filter(i => i.assignee === CURRENT_USER.id);
+  else if (filters.assignee === 'unassigned') filtered = filtered.filter(i => !i.assignee);
+  if (filters.search) {
+    const q = filters.search.toLowerCase();
+    filtered = filtered.filter(i => i.title.toLowerCase().includes(q) || (i.description||'').toLowerCase().includes(q) || i.key.toLowerCase().includes(q));
+  }
+  // Sort
+  if (filters.sort === 'updated') filtered.sort((a,b) => b.updated.localeCompare(a.updated));
+  else if (filters.sort === 'priority') { const po = {critical:0,high:1,medium:2,low:3}; filtered.sort((a,b) => (po[a.priority]||2) - (po[b.priority]||2)); }
+  else if (filters.sort === 'status') { const so = {}; statuses.forEach((s,i) => so[s.id]=i); filtered.sort((a,b) => (so[a.status]||0) - (so[b.status]||0)); }
+
+  let h = `<div class="page-header"><div class="page-title">Issues</div><div class="page-meta">${filtered.length} of ${issues.length} issues</div></div>`;
+
+  // Filter bar
+  h += `<div class="filter-bar">
+    <input class="form-input" placeholder="Search..." value="${filters.search}" oninput="filters.search=this.value;renderIssues(document.getElementById('mc'))" style="min-width:180px">
+    <select class="form-select" onchange="filters.assignee=this.value;renderIssues(document.getElementById('mc'))">
+      <option value="">All assignees</option>
+      <option value="me" ${filters.assignee==='me'?'selected':''}>Me</option>
+      <option value="unassigned" ${filters.assignee==='unassigned'?'selected':''}>Unassigned</option>
+    </select>
+    <select class="form-select" onchange="filters.sort=this.value;renderIssues(document.getElementById('mc'))">
+      <option value="updated" ${filters.sort==='updated'?'selected':''}>Sort: Updated</option>
+      <option value="priority" ${filters.sort==='priority'?'selected':''}>Sort: Priority</option>
+      <option value="status" ${filters.sort==='status'?'selected':''}>Sort: Status</option>
+    </select>`;
+  // Status multi-select as pills
+  h += `<div class="form-inline" style="gap:3px">`;
+  statuses.forEach(s => {
+    const active = filters.status.includes(s.id);
+    h += `<span class="tag" style="${active?'background:'+s.color+'22;color:'+s.color+';border:1px solid '+s.color:'border:1px solid var(--border)'};cursor:pointer" onclick="toggleStatusFilter('${s.id}')">${s.name}</span>`;
+  });
+  h += `</div>`;
+  // Save view button
+  h += `<button class="btn btn-sm" onclick="saveCurrentView()" style="margin-left:auto">Save View</button>`;
+  h += `</div>`;
+
+  // Bulk actions
+  h += `<div id="bulkBar" style="display:none;margin-bottom:10px;display:flex;gap:6px;align-items:center">
+    <span style="font-family:var(--mono);font-size:10px;color:var(--text-muted)" id="bulkCount"></span>
+    <select class="form-select" id="bulkStatus" style="width:auto;min-width:120px;font-size:10px;padding:3px 24px 3px 6px"><option value="">Change status...</option></select>
+    <button class="btn btn-sm" onclick="applyBulk()">Apply</button>
+  </div>`;
+
+  if (filtered.length === 0) {
+    h += `<div class="empty-state"><h3>No issues found</h3><p>Adjust your filters or create a new issue.</p></div>`;
+  } else {
+    h += `<table class="tbl"><thead><tr>
+      <th class="chk"><input type="checkbox" onchange="toggleAllChecks(this.checked)"></th>
+      <th>Key</th><th>Title</th><th>Status</th><th>Assignee</th><th>Priority</th><th>Updated</th>
+    </tr></thead><tbody>`;
+    filtered.forEach(i => {
+      const st = getStatusById(i.status);
+      const prioClass = 'prio prio-' + (i.priority || 'medium');
+      h += `<tr>
+        <td class="chk"><input type="checkbox" class="issue-chk" value="${i.id}"></td>
+        <td style="font-family:var(--mono);font-size:11px;color:var(--text-muted);cursor:pointer" onclick="nav('issue',{issueId:'${i.id}'})">${i.key}</td>
+        <td style="cursor:pointer;font-weight:500" onclick="nav('issue',{issueId:'${i.id}'})">${i.title}</td>
+        <td><span class="status-badge" style="background:${st?st.color+'22':''};color:${st?st.color:''}">${st?st.name:'?'}</span></td>
+        <td style="font-size:12px;color:var(--text-dim)">${i.assignee || '—'}</td>
+        <td><span class="${prioClass}">${i.priority||'medium'}</span></td>
+        <td style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">${shortDate(i.updated)}</td>
+      </tr>`;
+    });
+    h += `</tbody></table>`;
+  }
+
+  el.innerHTML = h;
+
+  // Populate bulk status dropdown
+  const bulkSel = document.getElementById('bulkStatus');
+  if (bulkSel) {
+    statuses.forEach(s => { const o = document.createElement('option'); o.value = s.id; o.textContent = s.name; bulkSel.appendChild(o); });
+  }
+
+  // Checkbox listeners
+  el.querySelectorAll('.issue-chk').forEach(cb => cb.addEventListener('change', updateBulkBar));
+}
+
+function toggleStatusFilter(statusId) {
+  const idx = filters.status.indexOf(statusId);
+  if (idx >= 0) filters.status.splice(idx, 1); else filters.status.push(statusId);
+  renderIssues(document.getElementById('mc'));
+}
+
+function toggleAllChecks(checked) {
+  document.querySelectorAll('.issue-chk').forEach(cb => { cb.checked = checked; });
+  updateBulkBar();
+}
+
+function updateBulkBar() {
+  const checked = document.querySelectorAll('.issue-chk:checked');
+  const bar = document.getElementById('bulkBar');
+  const cnt = document.getElementById('bulkCount');
+  if (bar) bar.style.display = checked.length ? 'flex' : 'none';
+  if (cnt) cnt.textContent = checked.length + ' selected';
+}
+
+function applyBulk() {
+  const newStatus = document.getElementById('bulkStatus').value;
+  if (!newStatus) return;
+  const checked = document.querySelectorAll('.issue-chk:checked');
+  let ok = 0, fail = 0;
+  checked.forEach(cb => {
+    const result = updateIssueField(cb.value, 'status', newStatus);
+    if (result !== false) ok++; else fail++;
+  });
+  toast(`${ok} updated${fail ? ', ' + fail + ' failed (workflow)' : ''}`);
+  renderIssues(document.getElementById('mc'));
+  renderSidebar();
+}
+
+function saveCurrentView() {
+  const name = prompt('View name:');
+  if (!name) return;
+  const views = getSavedViews();
+  views.push({ id: uid(), name, projectId: route.projectId, filters: JSON.parse(JSON.stringify(filters)) });
+  W('cot_saved_views', views);
+  toast('View saved');
+  renderSidebar();
+}
+
+function loadSavedView(viewId) {
+  const view = getSavedViews().find(v => v.id === viewId);
+  if (!view) return;
+  filters = JSON.parse(JSON.stringify(view.filters));
+  nav('issues');
+}
+
+// ================================================
+// 3) ISSUE DETAIL
+// ================================================
+function renderIssueDetail(el) {
+  const issue = getIssue(route.issueId);
+  if (!issue) { el.innerHTML = '<div class="empty-state"><h3>Issue not found</h3></div>'; return; }
+  const st = getStatusById(issue.status);
+  const allowed = getAllowedTransitions(issue.status);
+  const statuses = getStatuses();
+  const journal = getJournal(issue.id);
+
+  let h = `<div class="page-header">
+    <div style="display:flex;align-items:baseline;gap:10px">
+      <span style="font-family:var(--mono);font-size:13px;color:var(--text-muted)">${issue.key}</span>
+      <div class="page-title" style="margin-bottom:0">${issue.title}</div>
+    </div>
+    <div class="page-meta" style="margin-top:6px">
+      <span>Created ${shortDate(issue.created)}</span>
+      <span>Updated ${shortDate(issue.updated)}</span>
+      <button class="btn btn-sm" onclick="openEditIssueModal('${issue.id}')" style="margin-left:auto">Edit</button>
+    </div>
+  </div>`;
+
+  h += `<div style="display:grid;grid-template-columns:1fr 260px;gap:24px">`;
+
+  // LEFT: description + comments + history
+  h += `<div>`;
+  h += `<div style="font-size:14px;line-height:1.8;color:var(--text);white-space:pre-wrap;margin-bottom:24px">${(issue.description||'No description.').replace(/\n/g,'<br>')}</div>`;
+
+  // Tags
+  if (issue.tags && issue.tags.length) {
+    h += `<div style="margin-bottom:20px">${issue.tags.map(t => `<span class="tag">${t}</span>`).join(' ')}</div>`;
+  }
+
+  // Add comment
+  h += `<div style="margin-bottom:24px">
+    <textarea class="form-textarea" id="commentBox" placeholder="Add a comment..." style="min-height:70px"></textarea>
+    <button class="btn btn-accent" onclick="addComment('${issue.id}')" style="margin-top:6px">Comment</button>
+  </div>`;
+
+  // Journal / History
+  if (journal.length) {
+    h += `<div class="journal"><div class="journal-heading">History (${journal.length})</div>`;
+    [...journal].reverse().forEach(j => {
+      if (j.type === 'comment') {
+        h += `<div class="journal-entry je-comment">
+          <div class="journal-time"><span class="journal-user">${j.user}</span> · ${fullDate(j.time)}</div>
+          <div class="journal-comment-body">${j.data.text.replace(/\n/g,'<br>')}</div>
+        </div>`;
+      } else if (j.type === 'change') {
+        const d = j.data;
+        let fromLabel = d.from || '(none)', toLabel = d.to || '(none)';
+        if (d.field === 'status') { const fs = getStatusById(d.from); const ts = getStatusById(d.to); fromLabel = fs?fs.name:d.from; toLabel = ts?ts.name:d.to; }
+        h += `<div class="journal-entry">
+          <div class="journal-time"><span class="journal-user">${j.user}</span> · ${fullDate(j.time)}</div>
+          <div class="journal-changes"><span class="journal-change-field">${d.field}:</span> <span class="journal-change-old">${fromLabel}</span> → <span class="journal-change-new">${toLabel}</span></div>
+        </div>`;
+      }
+    });
+    h += `</div>`;
+  }
+  h += `</div>`;
+
+  // RIGHT: fields panel
+  h += `<div style="display:flex;flex-direction:column;gap:14px">`;
+  // Status with allowed transitions
+  h += `<div class="form-group"><label class="form-label">Status</label>
+    <span class="status-badge" style="background:${st?st.color+'22':''};color:${st?st.color:''};margin-bottom:6px;display:inline-block">${st?st.name:'?'}</span>`;
+  if (allowed.length) {
+    h += `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">`;
+    allowed.forEach(toId => {
+      const ts = getStatusById(toId);
+      h += `<button class="btn btn-sm" style="border-color:${ts?ts.color:''};color:${ts?ts.color:''}" onclick="transitionIssue('${issue.id}','${toId}')">→ ${ts?ts.name:toId}</button>`;
+    });
+    h += `</div>`;
+  }
+  h += `</div>`;
+
+  // Priority
+  const prioClass = 'prio prio-' + (issue.priority || 'medium');
+  h += `<div class="form-group"><label class="form-label">Priority</label><span class="${prioClass}">${issue.priority||'medium'}</span></div>`;
+
+  // Assignee
+  h += `<div class="form-group"><label class="form-label">Assignee</label><div style="font-size:13px;color:var(--text-dim)">${issue.assignee||'Unassigned'}</div></div>`;
+
+  // Project
+  const proj = getProjects().find(p => p.id === issue.project);
+  h += `<div class="form-group"><label class="form-label">Project</label><div style="font-size:13px;color:var(--text-dim)">${proj?proj.name:''}</div></div>`;
+
+  h += `</div></div>`;
+
+  el.innerHTML = h;
+}
+
+function transitionIssue(issueId, toStatus) {
+  const result = updateIssueField(issueId, 'status', toStatus);
+  if (result !== false) { toast('Status updated'); nav('issue', { issueId }); renderSidebar(); }
+}
+
+function addComment(issueId) {
+  const box = document.getElementById('commentBox');
+  const text = box.value.trim();
+  if (!text) return;
+  addJournalEntry(issueId, 'comment', { text });
+  const issue = getIssue(issueId);
+  if (issue) { issue.updated = now(); saveIssue(issue); }
+  toast('Comment added');
+  nav('issue', { issueId });
+}
+
+function openEditIssueModal(issueId) {
+  const issue = getIssue(issueId);
+  if (!issue) return;
+  const statuses = getStatuses();
+  openModal('Edit Issue', `
+    <div class="form-group"><label class="form-label">Title</label><input class="form-input" id="eiTitle" value="${issue.title}"></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Priority</label><select class="form-select" id="eiPriority">
+        <option value="critical" ${issue.priority==='critical'?'selected':''}>Critical</option>
+        <option value="high" ${issue.priority==='high'?'selected':''}>High</option>
+        <option value="medium" ${issue.priority==='medium'?'selected':''}>Medium</option>
+        <option value="low" ${issue.priority==='low'?'selected':''}>Low</option>
+      </select></div>
+      <div class="form-group"><label class="form-label">Assignee</label><input class="form-input" id="eiAssignee" value="${issue.assignee||''}"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Tags (comma-separated)</label><input class="form-input" id="eiTags" value="${(issue.tags||[]).join(', ')}"></div>
+    <div class="form-group"><label class="form-label">Description</label><textarea class="form-textarea" id="eiDesc">${issue.description||''}</textarea></div>
+  `, `<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="saveEditIssue('${issueId}')">Save</button>`);
+}
+
+function saveEditIssue(issueId) {
+  const issue = getIssue(issueId);
+  if (!issue) return;
+  const fields = {
+    title: document.getElementById('eiTitle').value.trim(),
+    priority: document.getElementById('eiPriority').value,
+    assignee: document.getElementById('eiAssignee').value.trim(),
+    tags: document.getElementById('eiTags').value.split(',').map(t => t.trim()).filter(Boolean),
+    description: document.getElementById('eiDesc').value,
+  };
+  for (const [field, val] of Object.entries(fields)) {
+    const oldVal = issue[field];
+    const oldStr = Array.isArray(oldVal) ? oldVal.join(',') : (oldVal || '');
+    const newStr = Array.isArray(val) ? val.join(',') : (val || '');
+    if (oldStr !== newStr) {
+      issue[field] = val;
+      addJournalEntry(issueId, 'change', { field, from: oldStr, to: newStr });
+    }
+  }
+  issue.updated = now();
+  saveIssue(issue);
+  closeModal();
+  toast('Issue updated');
+  nav('issue', { issueId });
+}
+
+function openNewIssueModal() {
+  const statuses = getStatuses();
+  const defaultStatus = statuses.find(s => s.isDefault) || statuses[0];
+  openModal('New Issue', `
+    <div class="form-group"><label class="form-label">Title</label><input class="form-input" id="niTitle" placeholder="Issue title"></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Priority</label><select class="form-select" id="niPriority">
+        <option value="critical">Critical</option><option value="high">High</option><option value="medium" selected>Medium</option><option value="low">Low</option>
+      </select></div>
+      <div class="form-group"><label class="form-label">Assignee</label><input class="form-input" id="niAssignee" placeholder="username"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Tags</label><input class="form-input" id="niTags" placeholder="Comma-separated"></div>
+    <div class="form-group"><label class="form-label">Description</label><textarea class="form-textarea" id="niDesc" placeholder="Describe the issue..."></textarea></div>
+  `, `<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="createIssue()">Create</button>`);
+  document.getElementById('niTitle').focus();
+}
+
+function createIssue() {
+  const title = document.getElementById('niTitle').value.trim();
+  if (!title) { toast('Title required', true); return; }
+  const statuses = getStatuses();
+  const defaultStatus = statuses.find(s => s.isDefault) || statuses[0];
+  const issues = getIssues(route.projectId);
+  const maxSeq = issues.reduce((m, i) => Math.max(m, i.seq || 0), 0);
+  const proj = getProjects().find(p => p.id === route.projectId);
+  const issue = {
+    id: uid(),
+    project: route.projectId,
+    key: `${proj.key}-${maxSeq + 1}`,
+    seq: maxSeq + 1,
+    title,
+    description: document.getElementById('niDesc').value,
+    status: defaultStatus.id,
+    assignee: document.getElementById('niAssignee').value.trim(),
+    priority: document.getElementById('niPriority').value,
+    tags: document.getElementById('niTags').value.split(',').map(t => t.trim()).filter(Boolean),
+    created: now(),
+    updated: now(),
+  };
+  const all = S('cot_issues') || [];
+  all.push(issue);
+  W('cot_issues', all);
+  addJournalEntry(issue.id, 'change', { field: 'created', from: '', to: 'Issue created' });
+  closeModal();
+  toast('Issue created');
+  nav('issue', { issueId: issue.id });
+}
+
+// ================================================
+// 4) KANBAN BOARD
+// ================================================
+function renderBoard(el) {
+  const issues = getIssues(route.projectId);
+  const statuses = getStatuses();
+
+  let h = `<div class="page-header"><div class="page-title">Board</div></div>`;
+  h += `<div class="filter-bar">
+    <input class="form-input" placeholder="Search..." value="${filters.search}" oninput="filters.search=this.value;renderBoard(document.getElementById('mc'))" style="min-width:160px">
+    <select class="form-select" onchange="filters.assignee=this.value;renderBoard(document.getElementById('mc'))">
+      <option value="">All</option><option value="me" ${filters.assignee==='me'?'selected':''}>Me</option><option value="unassigned" ${filters.assignee==='unassigned'?'selected':''}>Unassigned</option>
+    </select>
+  </div>`;
+
+  let filtered = [...issues];
+  if (filters.assignee === 'me') filtered = filtered.filter(i => i.assignee === CURRENT_USER.id);
+  else if (filters.assignee === 'unassigned') filtered = filtered.filter(i => !i.assignee);
+  if (filters.search) { const q = filters.search.toLowerCase(); filtered = filtered.filter(i => i.title.toLowerCase().includes(q) || i.key.toLowerCase().includes(q)); }
+
+  h += `<div class="board">`;
+  statuses.forEach(s => {
+    const colIssues = filtered.filter(i => i.status === s.id).sort((a,b) => b.updated.localeCompare(a.updated));
+    h += `<div class="board-col">
+      <div class="board-col-header"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color}"></span>${s.name}<span class="cnt">${colIssues.length}</span></div>
+      <div class="board-col-body" data-status="${s.id}" ondragover="boardDragOver(event)" ondragleave="boardDragLeave(event)" ondrop="boardDrop(event)">`;
+    colIssues.forEach(i => {
+      const prioClass = 'prio prio-' + (i.priority || 'medium');
+      h += `<div class="board-card" draggable="true" data-issue-id="${i.id}" ondragstart="boardDragStart(event)" onclick="nav('issue',{issueId:'${i.id}'})">
+        <div class="board-card-key">${i.key}</div>
+        <div class="board-card-title">${i.title}</div>
+        <div class="board-card-meta"><span class="${prioClass}">${i.priority||'med'}</span>${i.assignee?`<span class="board-card-assignee">${i.assignee}</span>`:''}</div>
+      </div>`;
+    });
+    h += `</div></div>`;
+  });
+  h += `</div>`;
+  el.innerHTML = h;
+}
+
+let dragIssueId = null;
+function boardDragStart(e) {
+  dragIssueId = e.target.dataset.issueId;
+  e.target.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+}
+function boardDragOver(e) {
+  e.preventDefault();
+  e.currentTarget.classList.add('drag-over');
+}
+function boardDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+function boardDrop(e) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  const newStatus = e.currentTarget.dataset.status;
+  if (!dragIssueId || !newStatus) return;
+  const issue = getIssue(dragIssueId);
+  if (!issue || issue.status === newStatus) { dragIssueId = null; return; }
+  const allowed = getAllowedTransitions(issue.status);
+  if (!allowed.includes(newStatus)) {
+    const st = getStatusById(newStatus);
+    toast(`Cannot move to "${st?st.name:newStatus}" — workflow disallows this transition`, true);
+    dragIssueId = null;
+    renderBoard(document.getElementById('mc'));
+    return;
+  }
+  updateIssueField(dragIssueId, 'status', newStatus);
+  dragIssueId = null;
+  toast('Status updated');
+  renderBoard(document.getElementById('mc'));
+  renderSidebar();
+}
+
+// ================================================
+// 5) WORKFLOW ADMIN
+// ================================================
+function renderWorkflow(el) {
+  const statuses = getStatuses();
+  const transitions = getTransitions();
+
+  let h = `<div class="page-header"><div class="page-title">Workflow & Statuses</div><div class="page-meta">Define statuses and allowed transitions</div></div>`;
+
+  h += `<div class="wf-grid">`;
+
+  // Statuses
+  h += `<div class="wf-card"><div class="wf-card-title">Statuses <button class="btn btn-sm" onclick="openNewStatusModal()" style="float:right">+ Status</button></div>`;
+  h += `<div class="wf-status-list">`;
+  statuses.forEach((s, i) => {
+    h += `<div class="wf-status-item">
+      <span class="drag-handle">⋮⋮</span>
+      <span class="wf-status-dot" style="background:${s.color}"></span>
+      <span style="flex:1">${s.name}</span>
+      ${s.isDefault ? '<span class="tag" style="font-size:8px">DEFAULT</span>' : `<button class="btn btn-sm" onclick="setDefaultStatus('${s.id}')" style="font-size:8px">Set Default</button>`}
+      <span style="font-family:var(--mono);font-size:9px;color:var(--text-muted)">${s.category||''}</span>
+      <button class="btn btn-sm btn-danger" onclick="deleteStatus('${s.id}')" style="padding:2px 6px">×</button>
+    </div>`;
+  });
+  h += `</div></div>`;
+
+  // Transitions
+  h += `<div class="wf-card"><div class="wf-card-title">Transitions <button class="btn btn-sm" onclick="openNewTransitionModal()" style="float:right">+ Rule</button></div>`;
+  if (transitions.length === 0) {
+    h += `<div style="padding:12px;color:var(--text-muted);font-size:12px">No transitions defined — all moves allowed.</div>`;
+  } else {
+    transitions.forEach((t, i) => {
+      const from = getStatusById(t.from);
+      const to = getStatusById(t.to);
+      h += `<div class="wf-transition">
+        <span style="color:${from?from.color:'inherit'}">${from?from.name:t.from}</span>
+        <span class="wf-arrow">→</span>
+        <span style="color:${to?to.color:'inherit'}">${to?to.name:t.to}</span>
+        <span style="margin-left:auto;color:var(--text-muted);font-size:9px">${t.role}</span>
+        <button class="btn btn-sm btn-danger" onclick="deleteTransition(${i})" style="padding:2px 6px">×</button>
+      </div>`;
+    });
+  }
+  h += `</div></div>`;
+
+  el.innerHTML = h;
+}
+
+function openNewStatusModal() {
+  openModal('New Status', `
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="nsName" placeholder="Status name"></div>
+      <div class="form-group"><label class="form-label">Color</label><input class="form-input" id="nsColor" type="color" value="#4488cc" style="height:34px;padding:2px"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Category</label><select class="form-select" id="nsCat"><option value="todo">Todo</option><option value="wip">In Progress</option><option value="done">Done</option></select></div>
+  `, `<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="createStatus()">Create</button>`);
+}
+
+function createStatus() {
+  const name = document.getElementById('nsName').value.trim();
+  const color = document.getElementById('nsColor').value;
+  const cat = document.getElementById('nsCat').value;
+  if (!name) { toast('Name required', true); return; }
+  const statuses = getStatuses();
+  const id = slugify(name);
+  if (statuses.find(s => s.id === id)) { toast('Status exists', true); return; }
+  statuses.push({ id, name, color, category: cat, order: statuses.length });
+  W('cot_statuses', statuses);
+  closeModal();
+  toast('Status created');
+  nav('workflow');
+}
+
+function setDefaultStatus(id) {
+  const statuses = getStatuses();
+  statuses.forEach(s => s.isDefault = s.id === id);
+  W('cot_statuses', statuses);
+  toast('Default updated');
+  nav('workflow');
+}
+
+function deleteStatus(id) {
+  if (!confirm('Delete this status?')) return;
+  let statuses = getStatuses().filter(s => s.id !== id);
+  W('cot_statuses', statuses);
+  let trans = getTransitions().filter(t => t.from !== id && t.to !== id);
+  W('cot_transitions', trans);
+  toast('Status deleted');
+  nav('workflow');
+}
+
+function openNewTransitionModal() {
+  const statuses = getStatuses();
+  let opts = statuses.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  openModal('New Transition', `
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">From</label><select class="form-select" id="ntFrom">${opts}</select></div>
+      <div class="form-group"><label class="form-label">To</label><select class="form-select" id="ntTo">${opts}</select></div>
+    </div>
+    <div class="form-group"><label class="form-label">Role</label><select class="form-select" id="ntRole"><option value="any">Any</option><option value="admin">Admin only</option></select></div>
+  `, `<button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-accent" onclick="createTransition()">Add</button>`);
+}
+
+function createTransition() {
+  const from = document.getElementById('ntFrom').value;
+  const to = document.getElementById('ntTo').value;
+  const role = document.getElementById('ntRole').value;
+  if (from === to) { toast('From and To must differ', true); return; }
+  const trans = getTransitions();
+  if (trans.find(t => t.from === from && t.to === to)) { toast('Transition exists', true); return; }
+  trans.push({ from, to, role });
+  W('cot_transitions', trans);
+  closeModal();
+  toast('Transition added');
+  nav('workflow');
+}
+
+function deleteTransition(idx) {
+  const trans = getTransitions();
+  trans.splice(idx, 1);
+  W('cot_transitions', trans);
+  toast('Transition removed');
+  nav('workflow');
+}
+
+// ================================================
+// WIKI ENGINE
+// ================================================
+function extractWikiLinks(content) {
+  const links = []; const re = /\[\[([^\]]+)\]\]/g; let m;
+  while ((m = re.exec(content)) !== null) links.push(m[1]);
+  return [...new Set(links)];
+}
+
+function findWikiByTitle(title) {
+  return getWikiPages().find(p => p.title.toLowerCase() === title.toLowerCase());
+}
+
+function getWikiBacklinks(pageTitle) {
+  const pages = getWikiPages();
+  const bls = [];
+  for (const p of pages) {
+    const links = extractWikiLinks(p.content);
+    if (links.some(l => l.toLowerCase() === pageTitle.toLowerCase())) {
+      const re = new RegExp(`([^.]*\\[\\[${escRx(pageTitle)}\\]\\][^.]*)`, 'i');
+      const m = p.content.match(re);
+      bls.push({ id: p.id, title: p.title, excerpt: m ? m[1].replace(/\[\[|\]\]/g, '').trim() : '' });
+    }
+  }
+  return bls;
+}
+
+function renderWikiMarkdown(content) {
+  let h = content;
+  h = h.replace(/\[\[([^\]]+)\]\]/g, (_, title) => {
+    const target = findWikiByTitle(title);
+    const cls = target ? 'wiki-link' : 'wiki-link broken';
+    const id = target ? target.id : slugify(title);
+    return `<a class="${cls}" onclick="nav('wiki-page',{tab:'${id}'})">${title}</a>`;
+  });
+  h = h.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  h = h.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  h = h.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  h = h.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+  h = h.replace(/^> (.+)$/gm, '<blockquote>$1</blockquote>');
+  h = h.split('\n\n').map(b => {
+    b = b.trim();
+    if (!b || b.startsWith('<h') || b.startsWith('<pre') || b.startsWith('<blockquote')) return b;
+    return `<p>${b.replace(/\n/g,'<br>')}</p>`;
+  }).join('\n');
+  return h;
+}
+
+function renderWikiSidebar(sb) {
+  const pages = getWikiPages();
+  const tags = {};
+  pages.forEach(p => (p.tags||[]).forEach(t => { if (!tags[t]) tags[t]=[]; tags[t].push(p); }));
+  let h = `<div class="sidebar-section"><div class="sidebar-heading">Wiki</div>
+    <div class="sidebar-item ${route.page==='wiki-index'?'active':''}" onclick="nav('wiki-index')">◈ All Pages <span class="cnt">${pages.length}</span></div>
+    <div class="sidebar-item ${route.page==='wiki-graph'?'active':''}" onclick="nav('wiki-graph')">◉ Graph</div>
+  </div><div class="sidebar-divider"></div>
+  <div class="sidebar-section"><div class="sidebar-heading">Pages</div>`;
+  pages.sort((a,b)=>a.title.localeCompare(b.title)).forEach(p => {
+    const active = route.page==='wiki-page' && route.tab===p.id ? ' active':'';
+    h += `<div class="sidebar-item${active}" onclick="nav('wiki-page',{tab:'${p.id}'})" style="font-size:12px">${p.title}</div>`;
+  });
+  h += `</div>`;
+  sb.innerHTML = h;
+}
+
+function renderWikiIndex(el) {
+  const pages = getWikiPages();
+  const totalLinks = pages.reduce((s,p) => s + extractWikiLinks(p.content).length, 0);
+  let h = `<div class="page-header"><div class="page-title">Wiki</div><div class="page-meta">${pages.length} pages · ${totalLinks} links <button class="btn btn-accent btn-sm" onclick="openWikiEditor()" style="margin-left:auto">+ Page</button></div></div>`;
+  h += `<div class="index-grid">`;
+  pages.sort((a,b)=>a.title.localeCompare(b.title)).forEach(p => {
+    const bls = getWikiBacklinks(p.title);
+    const ols = extractWikiLinks(p.content);
+    const excerpt = p.content.replace(/\[\[([^\]]+)\]\]/g,'$1').replace(/[#*`<>]/g,'').substring(0,120);
+    h += `<div class="index-card" onclick="nav('wiki-page',{tab:'${p.id}'})">
+      <div class="index-card-title">${p.title}</div>
+      <div class="index-card-excerpt">${excerpt}…</div>
+      <div class="index-card-meta">${(p.tags||[]).map(t=>`<span class="tag">${t}</span>`).join('')}<span style="margin-left:auto;font-family:var(--mono);font-size:9px;color:var(--text-muted)">←${bls.length} →${ols.length}</span></div>
+    </div>`;
+  });
+  h += `</div>`;
+  el.innerHTML = h;
+}
+
+function renderWikiPage(el) {
+  const page = getWikiPage(route.tab);
+  if (!page) { el.innerHTML = `<div class="empty-state"><h3>Page not found</h3><button class="btn btn-accent" onclick="openWikiEditor(null,'${route.tab}')">Create</button></div>`; return; }
+  const bls = getWikiBacklinks(page.title);
+  let h = `<div class="page-header"><div class="page-title">${page.title}</div><div class="page-meta"><span>Updated ${page.updated||''}</span><span>←${bls.length} backlinks</span><button class="btn btn-sm" onclick="openWikiEditor('${page.id}')" style="margin-left:auto">Edit</button></div>
+    <div style="margin-top:8px">${(page.tags||[]).map(t=>`<span class="tag">${t}</span>`).join(' ')}</div>
+  </div>`;
+  h += `<div class="page-body">${renderWikiMarkdown(page.content)}</div>`;
+  if (bls.length) {
+    h += `<div class="backlinks-section"><div class="backlinks-heading">Backlinks (${bls.length})</div>`;
+    bls.forEach(bl => {
+      const ex = bl.excerpt.replace(new RegExp(escRx(page.title),'gi'), m => `<span class="hl">${m}</span>`);
+      h += `<div class="backlink-card" onclick="nav('wiki-page',{tab:'${bl.id}'})"><div class="backlink-title">${bl.title}</div><div class="backlink-excerpt">${ex}</div></div>`;
+    });
+    h += `</div>`;
+  }
+  el.innerHTML = h;
+}
+
+function renderWikiGraph(el) {
+  el.innerHTML = `<div class="page-header"><div class="page-title">Knowledge Graph</div></div><div class="graph-container"><canvas id="graphCanvas"></canvas></div>`;
+  setTimeout(drawWikiGraph, 50);
+}
+
+function drawWikiGraph() {
+  const canvas = document.getElementById('graphCanvas');
+  if (!canvas) return;
+  const ct = canvas.parentElement;
+  canvas.width = ct.clientWidth*2; canvas.height = ct.clientHeight*2;
+  canvas.style.width = ct.clientWidth+'px'; canvas.style.height = ct.clientHeight+'px';
+  const ctx = canvas.getContext('2d'); ctx.scale(2,2);
+  const W = ct.clientWidth, H = ct.clientHeight;
+  const pages = getWikiPages();
+  const tc = {core:'#ff6600',fp:'#44aacc',theory:'#44aacc',language:'#88cc44',tools:'#88cc44',product:'#cc88ff',company:'#cc88ff',data:'#cc88ff',ui:'#ccaa44',design:'#ccaa44',visualization:'#ccaa44',verification:'#cc88ff',agents:'#ff6600',prompts:'#ff6600',skills:'#ff6600',architecture:'#ff6600',deployment:'#88cc44'};
+  const nodes = pages.map((p,i) => {
+    const a = (i/pages.length)*Math.PI*2, r = Math.min(W,H)*.32;
+    const c = tc[(p.tags||[])[0]]||'#666';
+    const bl = getWikiBacklinks(p.title).length, ol = extractWikiLinks(p.content).length;
+    return {id:p.id,title:p.title,x:W/2+Math.cos(a)*r+(Math.random()-.5)*60,y:H/2+Math.sin(a)*r+(Math.random()-.5)*60,color:c,size:Math.max(4,Math.min(14,4+(bl+ol)*.8)),vx:0,vy:0};
+  });
+  const edges = [];
+  pages.forEach(p => extractWikiLinks(p.content).forEach(link => {
+    const t = findWikiByTitle(link);
+    if (t) { const s = nodes.find(n=>n.id===p.id), d = nodes.find(n=>n.id===t.id); if(s&&d) edges.push({source:s,target:d}); }
+  }));
+  let hovered = null;
+  function sim() {
+    for(let i=0;i<nodes.length;i++) for(let j=i+1;j<nodes.length;j++){
+      const dx=nodes[j].x-nodes[i].x,dy=nodes[j].y-nodes[i].y,d=Math.max(1,Math.sqrt(dx*dx+dy*dy)),f=3000/(d*d);
+      nodes[i].vx-=(dx/d)*f;nodes[i].vy-=(dy/d)*f;nodes[j].vx+=(dx/d)*f;nodes[j].vy+=(dy/d)*f;
+    }
+    edges.forEach(e=>{const dx=e.target.x-e.source.x,dy=e.target.y-e.source.y,d=Math.sqrt(dx*dx+dy*dy),f=(d-100)*.01;e.source.vx+=(dx/d)*f;e.source.vy+=(dy/d)*f;e.target.vx-=(dx/d)*f;e.target.vy-=(dy/d)*f;});
+    nodes.forEach(n=>{n.vx+=(W/2-n.x)*.001;n.vy+=(H/2-n.y)*.001;n.vx*=.85;n.vy*=.85;n.x+=n.vx;n.y+=n.vy;n.x=Math.max(40,Math.min(W-40,n.x));n.y=Math.max(40,Math.min(H-40,n.y));});
+  }
+  function draw() {
+    ctx.clearRect(0,0,W,H);
+    edges.forEach(e=>{const hl=hovered&&(e.source.id===hovered.id||e.target.id===hovered.id);ctx.beginPath();ctx.moveTo(e.source.x,e.source.y);ctx.lineTo(e.target.x,e.target.y);ctx.strokeStyle=hl?'rgba(255,102,0,.5)':'rgba(255,255,255,.06)';ctx.lineWidth=hl?1.5:.5;ctx.stroke();});
+    nodes.forEach(n=>{const h=hovered&&hovered.id===n.id;ctx.beginPath();ctx.arc(n.x,n.y,h?n.size+3:n.size,0,Math.PI*2);ctx.fillStyle=n.color;if(h){ctx.shadowColor=n.color;ctx.shadowBlur=12}ctx.fill();ctx.shadowBlur=0;ctx.font=`${h?'12':'10'}px JetBrains Mono`;ctx.fillStyle=h?'#fff':'rgba(232,228,222,.6)';ctx.textAlign='center';ctx.fillText(n.title,n.x,n.y+n.size+14);});
+  }
+  let frame=0;
+  function tick(){if(frame<200){sim();frame++}draw();requestAnimationFrame(tick);}
+  tick();
+  canvas.onmousemove=e=>{const r=canvas.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;hovered=null;for(const n of nodes){if((mx-n.x)**2+(my-n.y)**2<(n.size+8)**2){hovered=n;canvas.style.cursor='pointer';break;}}if(!hovered)canvas.style.cursor='default';};
+  canvas.onclick=()=>{if(hovered)nav('wiki-page',{tab:hovered.id});};
+}
+
+function openWikiEditor(pageId, stubId) {
+  const page = pageId ? getWikiPage(pageId) : null;
+  const title = page ? 'Edit Page' : 'New Page';
+  const pTitle = page ? page.title : (stubId ? stubId.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase()) : '');
+  const pTags = page ? (page.tags||[]).join(', ') : '';
+  const pContent = page ? page.content : '';
+  openModal(title, `
+    <div class="form-group"><label class="form-label">Title</label><input class="form-input" id="weTitle" value="${pTitle}"></div>
+    <div class="form-group"><label class="form-label">Tags</label><input class="form-input" id="weTags" value="${pTags}"></div>
+    <div class="form-group"><label class="form-label">Content</label><textarea class="form-textarea" id="weContent" style="min-height:250px">${pContent}</textarea>
+    <div class="form-hint">Use [[Page Title]] for wiki links. ## for headings. **bold** *italic* \`code\`</div></div>
+  `, `<button class="btn" onclick="closeModal()">Cancel</button>${page?`<button class="btn btn-danger" onclick="deleteWikiPage('${page.id}')">Delete</button>`:''}<button class="btn btn-accent" onclick="saveWikiPage('${pageId||''}')">Save</button>`);
+}
+
+function saveWikiPage(existingId) {
+  const t = document.getElementById('weTitle').value.trim();
+  if (!t) { toast('Title required', true); return; }
+  const tags = document.getElementById('weTags').value.split(',').map(x=>x.trim()).filter(Boolean);
+  const content = document.getElementById('weContent').value;
+  const pages = getWikiPages();
+  const today = new Date().toISOString().split('T')[0];
+  if (existingId) {
+    const idx = pages.findIndex(p=>p.id===existingId);
+    if (idx>=0) { pages[idx].title=t; pages[idx].tags=tags; pages[idx].content=content; pages[idx].updated=today; }
+  } else {
+    const id = slugify(t);
+    if (pages.find(p=>p.id===id)) { toast('Page exists', true); return; }
+    pages.push({id,title:t,tags,content,updated:today});
+  }
+  W('cot_wiki', pages);
+  closeModal();
+  toast('Page saved');
+  nav('wiki-page', { tab: existingId || slugify(t) });
+}
+
+function deleteWikiPage(id) {
+  if (!confirm('Delete this wiki page?')) return;
+  W('cot_wiki', getWikiPages().filter(p=>p.id!==id));
+  closeModal();
+  toast('Page deleted');
+  nav('wiki-index');
+}
+
+// ================================================
+// GLOBAL SEARCH
+// ================================================
+const searchInput = document.getElementById('searchInput');
+const searchResultsEl = document.getElementById('searchResults');
+
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.toLowerCase().trim();
+  if (!q) { searchResultsEl.classList.remove('active'); return; }
+  const results = [];
+  // Search wiki
+  getWikiPages().forEach(p => {
+    if (p.title.toLowerCase().includes(q) || p.content.toLowerCase().includes(q))
+      results.push({ type: 'wiki', id: p.id, title: '📄 ' + p.title, snippet: p.content.substring(0,100) });
+  });
+  // Search issues
+  (S('cot_issues')||[]).forEach(i => {
+    if (i.title.toLowerCase().includes(q) || i.key.toLowerCase().includes(q) || (i.description||'').toLowerCase().includes(q))
+      results.push({ type: 'issue', id: i.id, project: i.project, title: '🎫 ' + i.key + ' ' + i.title, snippet: (i.description||'').substring(0,80) });
+  });
+  if (!results.length) {
+    searchResultsEl.innerHTML = '<div class="sr-item"><div class="sr-title" style="color:var(--text-muted)">No results</div></div>';
+  } else {
+    searchResultsEl.innerHTML = results.slice(0,10).map(r => `
+      <div class="sr-item" onclick="searchGo('${r.type}','${r.id}','${r.project||''}');searchResultsEl.classList.remove('active');searchInput.value=''">
+        <div class="sr-title">${r.title}</div>
+        <div class="sr-snippet">${r.snippet}</div>
+      </div>
+    `).join('');
+  }
+  searchResultsEl.classList.add('active');
+});
+
+searchInput.addEventListener('blur', () => setTimeout(() => searchResultsEl.classList.remove('active'), 200));
+
+function searchGo(type, id, project) {
+  if (type === 'wiki') nav('wiki-page', { tab: id });
+  else if (type === 'issue') nav('issue', { projectId: project, issueId: id });
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey||e.metaKey) && e.key==='k') { e.preventDefault(); searchInput.focus(); }
+  if (e.key==='Escape') { closeModal(); searchResultsEl.classList.remove('active'); searchInput.blur(); }
+});
+
+// ================================================
+// INIT
+// ================================================
+initDefaults();
+render();
+</script>
+</body>
+</html>

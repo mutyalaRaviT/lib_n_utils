@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CoP — Chain of Prompts</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body, #root { height: 100%; width: 100%; }
+  body { font-family: 'IBM Plex Sans', 'Helvetica Neue', sans-serif; background: #f0ebe3; color: #1a1a1a; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  @keyframes slideDown { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+  @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+  @keyframes launchPulse { 0%{box-shadow:0 0 0 0 rgba(193,68,14,.4)} 70%{box-shadow:0 0 0 12px rgba(193,68,14,0)} 100%{box-shadow:0 0 0 0 rgba(193,68,14,0)} }
+  textarea:focus, button:focus { outline: 2px solid #c1440e; outline-offset: -2px; }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+  button { font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+// ═══════════════════════════════════════════
+// MOCK DATA
+// ═══════════════════════════════════════════
+
+const TEMPLATES = [
+  { id:"sas-py", name:"SAS → Python", icon:"⚗", desc:"Parse SAS, generate PySpark via Jinja2", defaultSkills:["sas-parser-v1.4","jinja2-gen-v2.1"], avgScore:0.87, runs:34 },
+  { id:"dbt-lineage", name:"dbt Lineage", icon:"⛓", desc:"Extract column-level lineage from dbt models", defaultSkills:["dbt-parse-v1.2","lineage-map-v1.0"], avgScore:0.91, runs:18 },
+  { id:"snowflake-gap", name:"Snowflake Gap", icon:"❄", desc:"Gap analysis: source vs target schema drift", defaultSkills:["sf-introspect-v1.1","gap-detect-v2.0"], avgScore:0.79, runs:12 },
+  { id:"z3-validate", name:"Z3 Validate", icon:"✓", desc:"Formal verification of transformation correctness", defaultSkills:["z3-solver-v1.0","ast-compare-v1.3"], avgScore:0.83, runs:8 },
+  { id:"informatica-extract", name:"Informatica IDQ", icon:"◈", desc:"Extract mappings from Informatica IDMC/IDQ", defaultSkills:["infa-parse-v1.6","mapping-gen-v1.1"], avgScore:0.85, runs:22 },
+  { id:"custom", name:"Custom Chain", icon:"+", desc:"Blank slate — define your own prompt chain", defaultSkills:[], avgScore:null, runs:0 },
+];
+
+const SKILLS = [
+  { id:"sas-parser-v1.4", name:"sas-parser", version:"1.4", score:0.89, trend:"up" },
+  { id:"sas-parser-v1.3", name:"sas-parser", version:"1.3", score:0.82, trend:"flat" },
+  { id:"jinja2-gen-v2.1", name:"jinja2-gen", version:"2.1", score:0.91, trend:"up" },
+  { id:"jinja2-gen-v2.0", name:"jinja2-gen", version:"2.0", score:0.84, trend:"down" },
+  { id:"dbt-parse-v1.2", name:"dbt-parse", version:"1.2", score:0.88, trend:"up" },
+  { id:"lineage-map-v1.0", name:"lineage-map", version:"1.0", score:0.76, trend:"flat" },
+  { id:"sf-introspect-v1.1", name:"sf-introspect", version:"1.1", score:0.81, trend:"up" },
+  { id:"gap-detect-v2.0", name:"gap-detect", version:"2.0", score:0.79, trend:"flat" },
+  { id:"z3-solver-v1.0", name:"z3-solver", version:"1.0", score:0.83, trend:"up" },
+  { id:"ast-compare-v1.3", name:"ast-compare", version:"1.3", score:0.86, trend:"up" },
+  { id:"infa-parse-v1.6", name:"infa-parse", version:"1.6", score:0.85, trend:"flat" },
+  { id:"mapping-gen-v1.1", name:"mapping-gen", version:"1.1", score:0.80, trend:"up" },
+];
+
+const SPRINT_HISTORY = [
+  { id:12, time:"2h ago", chains:4, completed:4, avgScore:0.91, topLearning:"SAS macro nesting > 3 levels needs decomposition before parse", status:"done", templates:["sas-py","z3-validate"] },
+  { id:11, time:"5h ago", chains:3, completed:3, avgScore:0.87, topLearning:"dbt v1.3 skill outperforms v1.2 on incremental models by 14%", status:"done", templates:["dbt-lineage"] },
+  { id:10, time:"1d ago", chains:6, completed:5, avgScore:0.82, topLearning:"Z3 validation catches type coercion errors that unit tests miss", status:"done", templates:["z3-validate","sas-py","dbt-lineage"] },
+  { id:9, time:"1d ago", chains:2, completed:2, avgScore:0.94, topLearning:"Column-level lineage extraction 2x faster with recursive CTE approach", status:"done", templates:["dbt-lineage"] },
+  { id:8, time:"2d ago", chains:4, completed:3, avgScore:0.78, topLearning:"Informatica complex mappings need pre-split into sub-workflows", status:"done", templates:["informatica-extract"] },
+  { id:7, time:"3d ago", chains:5, completed:4, avgScore:0.85, topLearning:"Jinja2 template v2.1 reduces SQL generation errors by 23%", status:"done", templates:["sas-py","snowflake-gap"] },
+  { id:6, time:"4d ago", chains:3, completed:3, avgScore:0.88, topLearning:"Snowflake variant columns need explicit flattening in gap analysis", status:"done", templates:["snowflake-gap"] },
+];
+
+const LEARNINGS = [
+  { id:1, sprint:12, text:"SAS macro nesting > 3 levels needs decomposition before parse", impact:"high", category:"sas", time:"2h ago" },
+  { id:2, sprint:11, text:"dbt v1.3 skill outperforms v1.2 on incremental models by 14%", impact:"high", category:"dbt", time:"5h ago" },
+  { id:3, sprint:10, text:"Z3 validation catches type coercion errors that unit tests miss", impact:"high", category:"validation", time:"1d ago" },
+  { id:4, sprint:10, text:"Parallel chain limit of 6 causes OOM on 16GB — cap at 4", impact:"medium", category:"ops", time:"1d ago" },
+  { id:5, sprint:9, text:"Column-level lineage extraction 2x faster with recursive CTE approach", impact:"high", category:"lineage", time:"1d ago" },
+  { id:6, sprint:8, text:"Informatica complex mappings need pre-split into sub-workflows", impact:"medium", category:"informatica", time:"2d ago" },
+  { id:7, sprint:7, text:"Jinja2 template v2.1 reduces SQL generation errors by 23%", impact:"high", category:"codegen", time:"3d ago" },
+  { id:8, sprint:6, text:"Snowflake variant columns need explicit flattening in gap analysis", impact:"medium", category:"snowflake", time:"4d ago" },
+  { id:9, sprint:12, text:"CRITERIA.md placement at end of prompt package improves adherence by ~18%", impact:"high", category:"prompting", time:"2h ago" },
+  { id:10, sprint:11, text:"Review step split (eval+plan → compose) produces 30% better next-chain prompts", impact:"high", category:"prompting", time:"5h ago" },
+  { id:11, sprint:10, text:"Skill hot-swap mid-chain increases convergence speed but reduces reproducibility", impact:"medium", category:"ops", time:"1d ago" },
+  { id:12, sprint:9, text:"Context window > 80% full degrades chain quality — keep under 60%", impact:"high", category:"prompting", time:"1d ago" },
+];
+
+const SCORE_TREND = [0.72, 0.74, 0.78, 0.81, 0.79, 0.85, 0.88, 0.82, 0.94, 0.85, 0.87, 0.91];
+
+// ═══════════════════════════════════════════
+// MICRO COMPONENTS
+// ═══════════════════════════════════════════
+
+const mono = "'JetBrains Mono', monospace";
+const Label = ({children}) => (
+  <div style={{fontSize:9, fontWeight:700, textTransform:"uppercase", letterSpacing:2, color:"#999", marginBottom:8, fontFamily:mono}}>{children}</div>
+);
+
+const ScorePill = ({score, size="md"}) => {
+  if (score == null) return null;
+  const c = score >= .9 ? ["#2d6a4f","#d8f3dc"] : score >= .8 ? ["#6a4f2d","#f3e8d8"] : ["#6a2d2d","#f3d8d8"];
+  const s = size==="sm" ? {fontSize:10,padding:"1px 6px"} : {fontSize:12,padding:"2px 8px"};
+  return <span style={{background:c[1],color:c[0],fontFamily:mono,fontWeight:600,borderRadius:3,...s}}>{(score*100).toFixed(0)}%</span>;
+};
+
+const TrendArrow = ({trend}) => {
+  const m = {up:"↑",down:"↓",flat:"→"};
+  const c = {up:"#2d6a4f",down:"#c1292e",flat:"#888"};
+  return <span style={{color:c[trend],fontWeight:700,fontSize:11}}>{m[trend]}</span>;
+};
+
+const ImpactDot = ({impact}) => {
+  const c = {high:"#c1440e",medium:"#d4a04a",low:"#bbb"};
+  return <span style={{display:"inline-block",width:7,height:7,borderRadius:"50%",background:c[impact],marginRight:7,flexShrink:0,marginTop:4}} />;
+};
+
+const MiniSparkline = ({data, width=240, height=72}) => {
+  const mn = Math.min(...data), mx = Math.max(...data), r = mx-mn||1;
+  const pts = data.map((v,i) => {
+    const x = (i/(data.length-1))*width;
+    const y = height - ((v-mn)/r)*(height-8) - 4;
+    return `${x},${y}`;
+  }).join(" ");
+  return (
+    <svg width={width} height={height} style={{display:"block"}}>
+      <defs>
+        <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#c1440e" stopOpacity="0.15"/>
+          <stop offset="100%" stopColor="#c1440e" stopOpacity="0"/>
+        </linearGradient>
+      </defs>
+      <polygon points={`0,${height} ${pts} ${width},${height}`} fill="url(#sparkFill)" />
+      <polyline points={pts} fill="none" stroke="#c1440e" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+      {data.map((v,i) => {
+        const x = (i/(data.length-1))*width;
+        const y = height - ((v-mn)/r)*(height-8) - 4;
+        return <circle key={i} cx={x} cy={y} r={i===data.length-1?3.5:1.5} fill={i===data.length-1?"#c1440e":"#c1440e77"} />;
+      })}
+    </svg>
+  );
+};
+
+const SegmentedControl = ({values, selected, onChange, wide}) => (
+  <div style={{display:"flex",border:"1.5px solid #1a1a1a",borderRadius:4,overflow:"hidden"}}>
+    {values.map((v,i) => (
+      <button key={v} onClick={() => onChange(v)} style={{
+        flex: wide ? 1 : "0 0 auto", padding: wide ? "7px 0" : "7px 14px",
+        border:"none", borderRight: i < values.length-1 ? "1px solid #d4cfc7" : "none",
+        background: selected===v ? "#c1440e" : "transparent",
+        color: selected===v ? "#fff" : "#1a1a1a",
+        fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:mono,
+        transition: "all .12s ease",
+      }}>{v}</button>
+    ))}
+  </div>
+);
+
+// ═══════════════════════════════════════════
+// BRIEFING BANNER
+// ═══════════════════════════════════════════
+
+const BriefingBanner = () => {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div style={{
+      background:"#1a1a1a", color:"#f5f0e8", borderRadius:6, padding:"16px 20px",
+      marginBottom:20, display:"flex", alignItems:"center", gap:16,
+      fontFamily:mono, animation:"slideDown .4s ease",
+      boxShadow:"0 4px 20px rgba(0,0,0,.15)",
+    }}>
+      <div style={{fontSize:28,lineHeight:1,color:"#c1440e",animation:"pulse 2s infinite"}}>◉</div>
+      <div style={{flex:1}}>
+        <div style={{fontSize:10,fontWeight:700,letterSpacing:2,textTransform:"uppercase",marginBottom:6,color:"#c1440e"}}>
+          Morning Briefing — Sprint #12 Complete
+        </div>
+        <div style={{fontSize:11,lineHeight:1.6,color:"#bbb"}}>
+          <strong style={{color:"#f5f0e8"}}>4/4 chains succeeded</strong> · avg score <strong style={{color:"#d8f3dc"}}>0.91 ↑</strong> · Key insight: SAS macro nesting &gt; 3 levels needs decomposition. <span style={{color:"#c1440e"}}>Recommended next →</span> Run Z3 validation on decomposed output.
+        </div>
+      </div>
+      <button onClick={() => setDismissed(true)} style={{
+        background:"none",border:"1px solid #444",color:"#777",borderRadius:3,
+        padding:"5px 12px",cursor:"pointer",fontFamily:mono,fontSize:9,
+        whiteSpace:"nowrap",letterSpacing:1,textTransform:"uppercase",
+      }}>DISMISS</button>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════
+// LAUNCHPAD VIEW
+// ═══════════════════════════════════════════
+
+const LaunchPad = ({onLaunch}) => {
+  const [selected, setSelected] = useState(null);
+  const [chainCount, setChainCount] = useState(3);
+  const [depth, setDepth] = useState(2);
+  const [customPrompt, setCustomPrompt] = useState("");
+  const [selectedSkills, setSelectedSkills] = useState([]);
+  const [launching, setLaunching] = useState(false);
+  const [convergence, setConvergence] = useState(0.85);
+
+  const handleSelect = (t) => { setSelected(t); setSelectedSkills(t.defaultSkills); setCustomPrompt(""); };
+  const toggleSkill = (id) => setSelectedSkills(p => p.includes(id) ? p.filter(s=>s!==id) : [...p,id]);
+  const handleLaunch = () => {
+    setLaunching(true);
+    setTimeout(() => { setLaunching(false); setSelected(null); onLaunch(chainCount); }, 1400);
+  };
+
+  return (
+    <div style={{display:"flex",gap:24,height:"calc(100vh - 190px)",minHeight:480}}>
+      {/* Template Grid */}
+      <div style={{flex:"0 0 360px",display:"flex",flexDirection:"column"}}>
+        <Label>Experiment Templates</Label>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,flex:1}}>
+          {TEMPLATES.map(t => (
+            <button key={t.id} onClick={() => handleSelect(t)} style={{
+              background: selected?.id===t.id ? "#1a1a1a" : "#faf8f4",
+              color: selected?.id===t.id ? "#f5f0e8" : "#1a1a1a",
+              border: selected?.id===t.id ? "2px solid #c1440e" : "1.5px solid #d4cfc7",
+              borderRadius:6, padding:"14px 12px", cursor:"pointer", textAlign:"left",
+              transition:"all .15s ease", display:"flex", flexDirection:"column",
+              fontFamily:"inherit",
+            }}>
+              <div style={{fontSize:22,marginBottom:6}}>{t.icon}</div>
+              <div style={{fontSize:12,fontWeight:700,fontFamily:mono,letterSpacing:.5}}>{t.name}</div>
+              <div style={{fontSize:10,color:selected?.id===t.id?"#999":"#888",marginTop:3,lineHeight:1.4,flex:1}}>{t.desc}</div>
+              {t.avgScore != null && (
+                <div style={{marginTop:8,display:"flex",alignItems:"center",gap:6}}>
+                  <ScorePill score={t.avgScore} size="sm" />
+                  <span style={{fontSize:9,color:selected?.id===t.id?"#666":"#aaa",fontFamily:mono}}>{t.runs} runs</span>
+                </div>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Config Panel */}
+      <div style={{flex:1,borderLeft:"2px solid #1a1a1a",paddingLeft:24,display:"flex",flexDirection:"column"}}>
+        {!selected ? (
+          <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100%",flexDirection:"column",gap:8}}>
+            <div style={{fontSize:40,opacity:.2}}>⚡</div>
+            <div style={{color:"#aaa",fontFamily:mono,fontSize:12}}>Select a template to configure</div>
+          </div>
+        ) : (
+          <div style={{display:"flex",flexDirection:"column",height:"100%",animation:"fadeIn .25s ease"}}>
+            {/* Header */}
+            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
+              <div style={{width:44,height:44,background:"#1a1a1a",borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",fontSize:22}}>
+                <span>{selected.icon}</span>
+              </div>
+              <div>
+                <div style={{fontSize:18,fontWeight:700,fontFamily:mono}}>{selected.name}</div>
+                <div style={{fontSize:11,color:"#888",marginTop:2}}>{selected.desc}</div>
+              </div>
+            </div>
+
+            {/* Knobs Row */}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:16,marginBottom:20}}>
+              <div>
+                <Label>Parallel Chains</Label>
+                <SegmentedControl values={[1,2,3,4,5,6]} selected={chainCount} onChange={setChainCount} wide />
+              </div>
+              <div>
+                <Label>Max Depth</Label>
+                <SegmentedControl values={[1,2,3,4,5]} selected={depth} onChange={setDepth} wide />
+              </div>
+              <div>
+                <Label>Stop at Score ≥</Label>
+                <SegmentedControl values={[0.80,0.85,0.90,0.95]} selected={convergence} onChange={setConvergence} wide={false} />
+              </div>
+            </div>
+
+            {/* Skills Selector */}
+            <div style={{marginBottom:16}}>
+              <Label>Skills · {selectedSkills.length} active</Label>
+              <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
+                {SKILLS.map(s => {
+                  const active = selectedSkills.includes(s.id);
+                  return (
+                    <button key={s.id} onClick={() => toggleSkill(s.id)} style={{
+                      padding:"4px 10px",borderRadius:4,fontSize:10,fontFamily:mono,
+                      border: active ? "1.5px solid #c1440e" : "1px solid #d4cfc7",
+                      background: active ? "#1a1a1a" : "#faf8f4",
+                      color: active ? "#f5f0e8" : "#888",
+                      cursor:"pointer",display:"flex",alignItems:"center",gap:5,
+                      transition:"all .12s ease",
+                    }}>
+                      {s.name}<span style={{opacity:.5}}>v{s.version}</span>
+                      {active && <><ScorePill score={s.score} size="sm" /><TrendArrow trend={s.trend} /></>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Custom Prompt */}
+            <div style={{flex:1,marginBottom:16,display:"flex",flexDirection:"column"}}>
+              <Label>Prompt Override <span style={{fontWeight:400,textTransform:"none",letterSpacing:0,color:"#bbb"}}>— blank uses template default</span></Label>
+              <textarea value={customPrompt} onChange={e => setCustomPrompt(e.target.value)}
+                placeholder="e.g. Focus on nested SAS macros with %DO loops. Test against prod_etl_207.sas. Compare output with manual migration in /reference/..."
+                style={{
+                  width:"100%",flex:1,minHeight:70,padding:12,
+                  border:"1.5px solid #d4cfc7",borderRadius:6,
+                  fontFamily:mono,fontSize:11,resize:"none",lineHeight:1.6,
+                  background:"#faf8f4",color:"#1a1a1a",
+                }} />
+            </div>
+
+            {/* Launch */}
+            <button onClick={handleLaunch} disabled={launching} style={{
+              width:"100%",padding:"16px 0",
+              background: launching ? "#333" : "#c1440e",
+              color:"#fff",border:"none",borderRadius:6,
+              fontFamily:mono,fontSize:14,fontWeight:700,letterSpacing:2,
+              cursor: launching ? "default" : "pointer",
+              textTransform:"uppercase",
+              transition:"all .2s ease",
+              animation: launching ? "launchPulse 1s infinite" : "none",
+            }}>
+              {launching
+                ? "◉ LAUNCHING SPRINT..."
+                : `▶ LAUNCH ${chainCount} CHAIN${chainCount>1?"S":""} · DEPTH ${depth} · STOP ≥${(convergence*100).toFixed(0)}%`}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════
+// HISTORY VIEW
+// ═══════════════════════════════════════════
+
+const HistoryView = () => {
+  const [expandedSprint, setExpandedSprint] = useState(null);
+  return (
+    <div style={{display:"flex",gap:24,height:"calc(100vh - 190px)"}}>
+      {/* Left: Trends */}
+      <div style={{flex:"0 0 300px",display:"flex",flexDirection:"column",gap:24}}>
+        {/* Score Trend */}
+        <div>
+          <Label>Score Trend — Last 12 Sprints</Label>
+          <div style={{background:"#faf8f4",border:"1.5px solid #e0dcd4",borderRadius:6,padding:20}}>
+            <MiniSparkline data={SCORE_TREND} width={252} height={80} />
+            <div style={{display:"flex",justifyContent:"space-between",marginTop:10}}>
+              <span style={{fontSize:9,color:"#aaa",fontFamily:mono}}>Sprint 1</span>
+              <span style={{fontSize:9,color:"#aaa",fontFamily:mono}}>Sprint 12</span>
+            </div>
+            <div style={{marginTop:12,padding:"8px 0",borderTop:"1px solid #e8e4dc",display:"flex",justifyContent:"space-between"}}>
+              <span style={{fontSize:10,color:"#888",fontFamily:mono}}>Avg improvement</span>
+              <span style={{fontSize:12,fontWeight:700,color:"#2d6a4f",fontFamily:mono}}>+26% over 12 sprints</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Skill Leaderboard */}
+        <div style={{flex:1}}>
+          <Label>Skill Effectiveness Ranking</Label>
+          <div style={{display:"flex",flexDirection:"column",gap:4}}>
+            {SKILLS.sort((a,b) => b.score-a.score).map((s,i) => (
+              <div key={s.id} style={{
+                display:"flex",alignItems:"center",gap:8,
+                padding:"6px 10px",background:"#faf8f4",borderRadius:4,
+                border:"1px solid #e8e4dc",
+              }}>
+                <span style={{fontFamily:mono,fontSize:9,color:"#c1440e",fontWeight:700,width:16,textAlign:"right"}}>{i+1}</span>
+                <span style={{fontFamily:mono,fontSize:10,flex:1,color:"#1a1a1a"}}>
+                  {s.name} <span style={{color:"#aaa"}}>v{s.version}</span>
+                </span>
+                <TrendArrow trend={s.trend} />
+                <ScorePill score={s.score} size="sm" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Right: Sprint Log */}
+      <div style={{flex:1,borderLeft:"2px solid #1a1a1a",paddingLeft:24,overflow:"auto"}}>
+        <Label>Sprint Log</Label>
+        <div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {SPRINT_HISTORY.map(s => (
+            <div key={s.id}
+              onClick={() => setExpandedSprint(expandedSprint===s.id ? null : s.id)}
+              style={{
+                padding:"14px 16px",background:"#faf8f4",borderRadius:6,
+                border: expandedSprint===s.id ? "1.5px solid #c1440e" : "1px solid #e8e4dc",
+                cursor:"pointer",transition:"all .15s ease",
+              }}>
+              <div style={{display:"flex",alignItems:"center",gap:12}}>
+                <div style={{fontFamily:mono,fontSize:22,fontWeight:700,color:"#c1440e",minWidth:32,textAlign:"right"}}>
+                  {s.id}
+                </div>
+                <div style={{flex:1}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+                    <span style={{fontSize:10,color:"#aaa",fontFamily:mono}}>{s.time}</span>
+                    <span style={{fontSize:10,fontFamily:mono,color: s.completed===s.chains ? "#2d6a4f" : "#c1292e"}}>
+                      {s.completed}/{s.chains} chains
+                    </span>
+                    <ScorePill score={s.avgScore} size="sm" />
+                    <div style={{flex:1}} />
+                    <span style={{fontSize:10,color:"#ccc",fontFamily:mono}}>{expandedSprint===s.id ? "▲" : "▼"}</span>
+                  </div>
+                  <div style={{fontSize:11,color:"#555",lineHeight:1.5,fontFamily:mono}}>
+                    💡 {s.topLearning}
+                  </div>
+                </div>
+              </div>
+
+              {expandedSprint===s.id && (
+                <div style={{marginTop:12,paddingTop:12,borderTop:"1px solid #e8e4dc",animation:"fadeIn .2s ease"}}>
+                  <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:8}}>
+                    {s.templates.map(tid => {
+                      const t = TEMPLATES.find(x => x.id===tid);
+                      return t ? (
+                        <span key={tid} style={{fontSize:9,fontFamily:mono,padding:"2px 8px",background:"#e8e4dc",borderRadius:3}}>
+                          {t.icon} {t.name}
+                        </span>
+                      ) : null;
+                    })}
+                  </div>
+                  <div style={{fontSize:10,color:"#999",fontFamily:mono}}>
+                    Duration: ~4m 23s · Tokens: 148K · Depth reached: 2/3 · Convergence: {(s.avgScore*100).toFixed(0)}% ≥ 85% ✓
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════
+// LEARNINGS VIEW
+// ═══════════════════════════════════════════
+
+const LearningsView = () => {
+  const [filter, setFilter] = useState("all");
+  const [impactFilter, setImpactFilter] = useState("all");
+  const categories = ["all", ...new Set(LEARNINGS.map(l => l.category))];
+  const filtered = LEARNINGS
+    .filter(l => filter==="all" || l.category===filter)
+    .filter(l => impactFilter==="all" || l.impact===impactFilter);
+
+  const highCount = LEARNINGS.filter(l => l.impact==="high").length;
+
+  return (
+    <div>
+      {/* Stats bar */}
+      <div style={{display:"flex",gap:16,marginBottom:20}}>
+        {[
+          {label:"Total",value:LEARNINGS.length,color:"#1a1a1a"},
+          {label:"High Impact",value:highCount,color:"#c1440e"},
+          {label:"Categories",value:categories.length-1,color:"#6a4f2d"},
+        ].map(s => (
+          <div key={s.label} style={{padding:"10px 16px",background:"#faf8f4",borderRadius:6,border:"1px solid #e8e4dc",display:"flex",alignItems:"center",gap:10}}>
+            <span style={{fontSize:22,fontWeight:700,fontFamily:mono,color:s.color}}>{s.value}</span>
+            <span style={{fontSize:10,color:"#999",fontFamily:mono,textTransform:"uppercase",letterSpacing:1}}>{s.label}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Filters */}
+      <div style={{display:"flex",gap:12,marginBottom:16,alignItems:"center"}}>
+        <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+          {categories.map(c => (
+            <button key={c} onClick={() => setFilter(c)} style={{
+              padding:"4px 10px",borderRadius:4,fontSize:10,fontFamily:mono,
+              border: filter===c ? "1.5px solid #1a1a1a" : "1px solid #d4cfc7",
+              background: filter===c ? "#1a1a1a" : "transparent",
+              color: filter===c ? "#f5f0e8" : "#888",
+              cursor:"pointer",textTransform:"uppercase",letterSpacing:.5,
+              transition:"all .12s ease",
+            }}>{c}</button>
+          ))}
+        </div>
+        <div style={{width:1,height:20,background:"#d4cfc7"}} />
+        <div style={{display:"flex",gap:4}}>
+          {["all","high","medium"].map(imp => (
+            <button key={imp} onClick={() => setImpactFilter(imp)} style={{
+              padding:"4px 10px",borderRadius:4,fontSize:10,fontFamily:mono,
+              border: impactFilter===imp ? "1.5px solid #c1440e" : "1px solid #d4cfc7",
+              background: impactFilter===imp ? "#c1440e" : "transparent",
+              color: impactFilter===imp ? "#fff" : "#888",
+              cursor:"pointer",textTransform:"uppercase",letterSpacing:.5,
+            }}>{imp === "all" ? "ALL IMPACT" : imp}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Learnings Grid */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+        {filtered.map((l,i) => (
+          <div key={l.id} style={{
+            padding:"12px 14px",background:"#faf8f4",borderRadius:6,
+            border:"1px solid #e8e4dc",display:"flex",alignItems:"flex-start",
+            borderLeft: l.impact==="high" ? "3px solid #c1440e" : l.impact==="medium" ? "3px solid #d4a04a" : "3px solid #ddd",
+            animation:`fadeIn ${.15 + i*.03}s ease`,
+          }}>
+            <div style={{flex:1}}>
+              <div style={{fontSize:11,color:"#1a1a1a",lineHeight:1.5,fontFamily:mono}}>{l.text}</div>
+              <div style={{display:"flex",gap:8,marginTop:8,alignItems:"center"}}>
+                <span style={{fontSize:9,color:"#aaa",fontFamily:mono}}>Sprint #{l.sprint}</span>
+                <span style={{fontSize:8,padding:"1px 6px",background:"#e8e4dc",borderRadius:3,fontFamily:mono,color:"#777",textTransform:"uppercase"}}>{l.category}</span>
+                <span style={{fontSize:9,color:"#bbb",fontFamily:mono}}>{l.time}</span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {filtered.length === 0 && (
+        <div style={{textAlign:"center",padding:40,color:"#aaa",fontFamily:mono,fontSize:12}}>
+          No learnings match this filter
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════
+
+const App = () => {
+  const [view, setView] = useState("launch");
+  const [sprintCount, setSprintCount] = useState(12);
+  const [activeChains, setActiveChains] = useState(0);
+  const [toast, setToast] = useState(null);
+
+  const handleLaunch = (chains) => {
+    const newSprint = sprintCount + 1;
+    setSprintCount(newSprint);
+    setActiveChains(chains);
+    setToast(`Sprint #${newSprint} launched — ${chains} chains firing`);
+    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setActiveChains(0), 12000);
+  };
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.key==="1") setView("launch");
+      if (e.key==="2") setView("history");
+      if (e.key==="3") setView("learnings");
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  const navItems = [
+    {id:"launch", label:"LAUNCH", hotkey:"1"},
+    {id:"history", label:"HISTORY", hotkey:"2"},
+    {id:"learnings", label:"LEARNINGS", hotkey:"3"},
+  ];
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",minHeight:"100vh"}}>
+      {/* ── TOP BAR ── */}
+      <div style={{
+        display:"flex",alignItems:"center",justifyContent:"space-between",
+        padding:"10px 24px",borderBottom:"2px solid #1a1a1a",background:"#f0ebe3",
+        position:"sticky",top:0,zIndex:100,
+      }}>
+        <div style={{display:"flex",alignItems:"center",gap:28}}>
+          {/* Logo */}
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div style={{
+              width:28,height:28,background:"#c1440e",borderRadius:5,
+              display:"flex",alignItems:"center",justifyContent:"center",
+              color:"#fff",fontWeight:900,fontSize:14,fontFamily:mono,
+            }}>⚡</div>
+            <div>
+              <span style={{fontFamily:mono,fontWeight:700,fontSize:15,letterSpacing:1}}>CoP</span>
+              <span style={{fontFamily:mono,fontSize:9,color:"#aaa",marginLeft:6,letterSpacing:1}}>v0.1</span>
+            </div>
+          </div>
+
+          {/* Nav */}
+          <div style={{display:"flex",gap:2,background:"#e8e3db",borderRadius:4,padding:2}}>
+            {navItems.map(n => (
+              <button key={n.id} onClick={() => setView(n.id)} style={{
+                padding:"6px 16px",borderRadius:3,border:"none",
+                background: view===n.id ? "#1a1a1a" : "transparent",
+                color: view===n.id ? "#f5f0e8" : "#888",
+                fontFamily:mono,fontSize:10,fontWeight:700,cursor:"pointer",
+                letterSpacing:1.5,textTransform:"uppercase",
+                transition:"all .15s ease",
+              }}>
+                <span style={{opacity:.35,marginRight:4,fontSize:9}}>{n.hotkey}</span>{n.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Status */}
+        <div style={{display:"flex",alignItems:"center",gap:20}}>
+          {activeChains > 0 && (
+            <div style={{
+              display:"flex",alignItems:"center",gap:6,fontFamily:mono,fontSize:10,
+              color:"#c1440e",background:"#1a1a1a",padding:"4px 12px",borderRadius:20,
+            }}>
+              <span style={{animation:"pulse 1.5s infinite",display:"inline-block",width:6,height:6,borderRadius:"50%",background:"#c1440e"}} />
+              {activeChains} chains running
+            </div>
+          )}
+          <div style={{fontFamily:mono,fontSize:9,color:"#aaa",display:"flex",gap:12}}>
+            <span>SPRINTS <strong style={{color:"#1a1a1a"}}>{sprintCount}</strong></span>
+            <span>LEARNINGS <strong style={{color:"#1a1a1a"}}>{LEARNINGS.length}</strong></span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── MAIN CONTENT ── */}
+      <div style={{flex:1,padding:24,overflow:"auto"}}>
+        <BriefingBanner />
+        {view === "launch" && <LaunchPad onLaunch={handleLaunch} />}
+        {view === "history" && <HistoryView />}
+        {view === "learnings" && <LearningsView />}
+      </div>
+
+      {/* ── BOTTOM BAR ── */}
+      <div style={{
+        borderTop:"1.5px solid #d4cfc7",padding:"7px 24px",
+        display:"flex",justifyContent:"space-between",alignItems:"center",
+        fontFamily:mono,fontSize:9,color:"#aaa",background:"#e8e3db",
+      }}>
+        <span>Chain of Prompts · LineageQ</span>
+        <span>SQLite: 247 runs · 143 learnings · 12 skill versions</span>
+        <div style={{display:"flex",alignItems:"center",gap:6}}>
+          <span>Tokens: 2.4M / 5M</span>
+          <div style={{width:60,height:4,background:"#d4cfc7",borderRadius:2,overflow:"hidden"}}>
+            <div style={{width:"48%",height:"100%",background:"#c1440e",borderRadius:2}} />
+          </div>
+        </div>
+      </div>
+
+      {/* ── TOAST ── */}
+      {toast && (
+        <div style={{
+          position:"fixed",bottom:60,left:"50%",transform:"translateX(-50%)",
+          background:"#1a1a1a",color:"#f5f0e8",padding:"10px 24px",borderRadius:6,
+          fontFamily:mono,fontSize:11,fontWeight:600,letterSpacing:.5,
+          boxShadow:"0 8px 30px rgba(0,0,0,.25)",
+          animation:"slideDown .3s ease",zIndex:200,
+          border:"1px solid #c1440e",
+        }}>
+          ⚡ {toast}
+        </div>
+      )}
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>CoP — Chain of Prompts</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #1c1b1a;
+  --bg2:      #232221;
+  --bg3:      #2a2928;
+  --bg4:      #343332;
+  --border:   #3a3938;
+  --border2:  #4a4948;
+  --text:     #c8c4bc;
+  --text2:    #8a8680;
+  --text3:    #5a5754;
+  --white:    #e8e4dc;
+  --accent:   #c1440e;
+  --accent2:  #e07b4c;
+  --green:    #7ab87a;
+  --yellow:   #d4a04a;
+  --blue:     #6b9bd4;
+  --red:      #c1564a;
+  --purple:   #a87bd4;
+  --cyan:     #6bc5c5;
+  --mono:     'DM Mono', monospace;
+  --sans:     'Outfit', sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body,#root{height:100%;width:100%;overflow:hidden}
+body{font-family:var(--sans);background:var(--bg);color:var(--text)}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes slideUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+@keyframes scanline{0%{top:-2px}100%{top:100%}}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:0}
+::-webkit-scrollbar-thumb:hover{background:var(--text3)}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,textarea{font-family:var(--mono);background:var(--bg2);color:var(--text);border:1px solid var(--border)}
+::selection{background:var(--accent);color:var(--white)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useCallback} = React;
+
+// ═══════════════════════════════════════════════════════════════
+// FILE SYSTEM — Everything is a file
+// ═══════════════════════════════════════════════════════════════
+
+const makeFS = () => ({
+  "prompts": {
+    type:"folder", open:true, children: {
+      "chain-root.md": {type:"prompt",title:"SAS → Python Migration",
+        skills:["sas-parser@1.4","jinja2-gen@2.1"],
+        criteria:"type_safety=0.4, semantic_eq=0.4, quality=0.2",
+        body:`Parse the uploaded SAS program using @sas-parser@1.4 and decompose any macro nesting deeper than 3 levels.
+
+For each top-level DATA step and PROC, generate a typed AST node.
+Handle %INCLUDE by resolving relative paths against the project root.
+
+**Outputs:**
+→ [[outputs/ast.json]]
+→ [[outputs/macros.json]]
+
+**Next steps:**
+• depth ≤ 3 → [[prompts/generate-pyspark.md]]
+• depth > 3 → [[prompts/decompose-macros.md]] first
+• always → [[prompts/validate-output.md]]`},
+      "generate-pyspark.md": {type:"prompt",title:"Generate PySpark Code",
+        skills:["jinja2-gen@2.1"],
+        criteria:"correctness=0.5, readability=0.3, performance=0.2",
+        body:`Using @jinja2-gen@2.1, transform the typed AST into PySpark.
+
+**Template rules:**
+• DATA step → pyspark_dataframe.j2
+• PROC SQL → pyspark_sql.j2
+• PROC MEANS → pyspark_agg.j2
+
+**Inputs:** [[outputs/ast.json]]
+**Outputs:** [[outputs/etl_207.py]], [[outputs/macros.py]]
+
+**Then:** → [[prompts/validate-output.md]]`},
+      "decompose-macros.md": {type:"prompt",title:"Decompose Nested Macros",
+        skills:["sas-parser@1.4"],
+        criteria:"completeness=0.6, correctness=0.4",
+        body:`Flatten macros nested > 3 levels:
+
+1. Extract innermost body
+2. Evaluate compile-time constants
+3. Inline resolved values
+4. Re-parse simplified program
+
+**Inputs:** [[outputs/macros.json]]
+**Outputs:** [[outputs/macros_flat.json]]
+
+**Then:** → [[prompts/generate-pyspark.md]]`},
+      "validate-output.md": {type:"prompt",title:"Validate & Verify",
+        skills:["z3-solver@1.0","ast-compare@1.3"],
+        criteria:"type_safety=0.4, semantic_eq=0.4, quality=0.2",
+        body:`Formal verification of generated code:
+
+1. @z3-solver@1.0 — type safety + NULL propagation
+2. @ast-compare@1.3 — structural equivalence
+
+**Inputs:** [[outputs/ast.json]] + [[outputs/etl_207.py]]
+**Outputs:** [[outputs/validation_report.json]]
+
+**If score ≥ 0.9:** → Done. Extract learnings.
+**If score < 0.9:** → Retry [[prompts/generate-pyspark.md]] with context`},
+    }
+  },
+  "skills": {
+    type:"folder", open:true, children: {
+      "sas-parser@1.4": {type:"skill",icon:"⚗",color:"#e07b4c",score:.89,trend:"up",runs:34,desc:"Parse SAS programs into typed AST"},
+      "jinja2-gen@2.1":  {type:"skill",icon:"⚙",color:"#d4a04a",score:.91,trend:"up",runs:28,desc:"SQL/Python from Jinja2 templates"},
+      "z3-solver@1.0":   {type:"skill",icon:"✓",color:"#7ab87a",score:.83,trend:"up",runs:8,desc:"Formal verification via Z3 SMT"},
+      "ast-compare@1.3": {type:"skill",icon:"⟷",color:"#a87bd4",score:.86,trend:"up",runs:14,desc:"Compare AST structures"},
+      "dbt-parse@1.2":   {type:"skill",icon:"⛓",color:"#6b9bd4",score:.88,trend:"up",runs:18,desc:"Extract lineage from dbt models"},
+      "gap-detect@2.0":  {type:"skill",icon:"◎",color:"#6bc5c5",score:.79,trend:"flat",runs:12,desc:"Schema diff and gap analysis"},
+      "infa-parse@1.6":  {type:"skill",icon:"◈",color:"#8a8680",score:.85,trend:"flat",runs:22,desc:"Parse Informatica mappings"},
+    }
+  },
+  "outputs": {
+    type:"folder", open:false, children: {
+      "ast.json":             {type:"output",empty:true,size:"—",status:"pending"},
+      "macros.json":          {type:"output",empty:true,size:"—",status:"pending"},
+      "macros_flat.json":     {type:"output",empty:true,size:"—",status:"pending"},
+      "etl_207.py":           {type:"output",empty:true,size:"—",status:"pending"},
+      "macros.py":            {type:"output",empty:true,size:"—",status:"pending"},
+      "validation_report.json":{type:"output",empty:true,size:"—",status:"pending"},
+    }
+  },
+  "learnings": {
+    type:"folder", open:false, children: {
+      "sprint-12.md": {type:"learning",sprint:12,entries:[
+        {text:"SAS macro nesting > 3 needs decomposition before parse",impact:"high"},
+        {text:"CRITERIA.md at end of prompt package → +18% adherence",impact:"high"},
+      ]},
+      "sprint-11.md": {type:"learning",sprint:11,entries:[
+        {text:"dbt v1.3 skill beats v1.2 on incremental by 14%",impact:"high"},
+        {text:"Review step split produces 30% better next-chain prompts",impact:"high"},
+      ]},
+      "sprint-10.md": {type:"learning",sprint:10,entries:[
+        {text:"Z3 catches type coercion errors unit tests miss",impact:"high"},
+        {text:"Parallel limit 6 → OOM on 16GB, cap at 4",impact:"medium"},
+        {text:"Context window > 80% degrades quality — keep under 60%",impact:"high"},
+      ]},
+    }
+  },
+  "cop.config": {type:"config",body:`# CoP Configuration
+parallel: 4
+max_depth: 3
+stop_score: 0.90
+token_budget: 5000000
+cleanup: aggressive
+worktree_prefix: cop/
+review_split: true  # eval+plan → compose`}
+});
+
+// ═══════════════════════════════════════════════════════════════
+// MICRO COMPONENTS
+// ═══════════════════════════════════════════════════════════════
+
+const ScorePill = ({score,s}) => {
+  if(score==null) return <span style={{fontSize:9,color:"var(--text3)",fontFamily:"var(--mono)"}}>—</span>;
+  const c = score>=.9?"var(--green)":score>=.8?"var(--yellow)":"var(--red)";
+  return <span style={{fontFamily:"var(--mono)",fontSize:s==="xs"?9:10,fontWeight:500,color:c}}>{(score*100).toFixed(0)}%</span>;
+};
+
+const Trend = ({t}) => {
+  const m={up:"↑",down:"↓",flat:"→"};
+  const c={up:"var(--green)",down:"var(--red)",flat:"var(--text3)"};
+  return <span style={{color:c[t],fontWeight:500,fontSize:9}}>{m[t]}</span>;
+};
+
+const FileIcon = ({type,color,open}) => {
+  const icons = {
+    folder: open ? "▾" : "▸",
+    prompt: "◇",
+    skill: "◆",
+    output: "○",
+    learning: "◈",
+    config: "⚙",
+    sprint: "◉",
+  };
+  return <span style={{fontSize:type==="folder"?10:8,color:color||"var(--text3)",fontFamily:"var(--mono)",width:14,display:"inline-block",textAlign:"center"}}>{icons[type]||"·"}</span>;
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// ACTIVITY BAR — Far left, icon-only
+// ═══════════════════════════════════════════════════════════════
+
+const ActivityBar = ({active,onChange,runningCount}) => {
+  const items = [
+    {id:"explorer",icon:"☰",tip:"Explorer"},
+    {id:"sprint",icon:"▶",tip:"Sprint"},
+    {id:"board",icon:"◫",tip:"Board"},
+    {id:"learnings",icon:"◈",tip:"Learnings"},
+  ];
+  return (
+    <div style={{width:42,background:"var(--bg)",borderRight:"1px solid var(--border)",display:"flex",flexDirection:"column",alignItems:"center",paddingTop:6,flexShrink:0}}>
+      {items.map(it => (
+        <button key={it.id} onClick={()=>onChange(it.id)} title={it.tip}
+          style={{width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",
+            fontSize:16,color:active===it.id?"var(--white)":"var(--text3)",
+            borderLeft:active===it.id?"2px solid var(--accent)":"2px solid transparent",
+            marginBottom:2,transition:"all .1s",position:"relative",
+          }}>
+          {it.icon}
+          {it.id==="board"&&runningCount>0 && (
+            <span style={{position:"absolute",top:4,right:4,width:7,height:7,borderRadius:"50%",background:"var(--accent)",animation:"pulse 1.5s infinite"}}/>
+          )}
+        </button>
+      ))}
+      <div style={{flex:1}}/>
+      <button title="Settings" style={{width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,color:"var(--text3)",marginBottom:8}}>⚙</button>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// FILE EXPLORER — Sidebar
+// ═══════════════════════════════════════════════════════════════
+
+const Explorer = ({fs,setFs,onFileClick,activeFile,generatedOutputs={}}) => {
+  const toggleFolder = (path) => {
+    setFs(prev => {
+      const next = JSON.parse(JSON.stringify(prev));
+      const parts = path.split("/");
+      let node = next;
+      for(const p of parts) node = node[p]?.children || node[p];
+      if(node && node.type==="folder") node.open = !node.open;
+      return next;
+    });
+  };
+
+  const renderTree = (node, path="", depth=0) => {
+    return Object.entries(node).map(([name,item]) => {
+      const fullPath = path ? `${path}/${name}` : name;
+      const isActive = activeFile === fullPath;
+
+      if(item.type==="folder") {
+        return (
+          <div key={fullPath}>
+            <button onClick={()=>toggleFolder(fullPath)}
+              style={{display:"flex",alignItems:"center",gap:4,width:"100%",textAlign:"left",
+                padding:`2px 0 2px ${8+depth*12}px`,fontSize:11,fontWeight:600,
+                color:"var(--text)",letterSpacing:.3,
+              }}
+              onMouseEnter={e=>e.currentTarget.style.background="var(--bg3)"}
+              onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
+              <FileIcon type="folder" open={item.open}/>
+              <span style={{textTransform:"uppercase",fontSize:10,letterSpacing:1}}>{name}</span>
+              <span style={{marginLeft:"auto",fontSize:8,color:"var(--text3)",paddingRight:8}}>
+                {Object.keys(item.children).length}
+              </span>
+            </button>
+            {item.open && renderTree(item.children, fullPath, depth+1)}
+          </div>
+        );
+      }
+
+      const isOutput = item.type==="output";
+      const isSkill = item.type==="skill";
+      const genMeta = isOutput ? generatedOutputs[name] : null;
+      const isEmpty = isOutput && !genMeta;
+
+      return (
+        <button key={fullPath} onClick={()=>onFileClick(fullPath,item)}
+          style={{display:"flex",alignItems:"center",gap:4,width:"100%",textAlign:"left",
+            padding:`3px 0 3px ${8+depth*12}px`,fontSize:11,
+            color:isActive?"var(--white)":isEmpty?"var(--text3)":"var(--text)",
+            background:isActive?"var(--bg4)":"transparent",
+            fontStyle:isEmpty?"italic":"normal",
+            transition:"background .08s",
+          }}
+          onMouseEnter={e=>{if(!isActive)e.currentTarget.style.background="var(--bg3)"}}
+          onMouseLeave={e=>{if(!isActive)e.currentTarget.style.background="transparent"}}>
+          <FileIcon type={item.type} color={isSkill?item.color:isOutput?(genMeta?"var(--green)":"var(--text3)"):undefined}/>
+          <span>{name}</span>
+          {isOutput && isEmpty && <span style={{marginLeft:"auto",fontSize:8,color:"var(--text3)",paddingRight:8,fontFamily:"var(--mono)"}}>empty</span>}
+          {isOutput && genMeta && <span style={{marginLeft:"auto",fontSize:8,color:"var(--green)",paddingRight:8,fontFamily:"var(--mono)",display:"flex",alignItems:"center",gap:3}}>↗ <span style={{color:"var(--text2)"}}>{genMeta.size}</span></span>}
+          {isSkill && <span style={{marginLeft:"auto",paddingRight:8}}><ScorePill score={item.score} s="xs"/></span>}
+        </button>
+      );
+    });
+  };
+
+  return (
+    <div style={{width:220,background:"var(--bg2)",borderRight:"1px solid var(--border)",overflow:"auto",flexShrink:0,display:"flex",flexDirection:"column"}}>
+      <div style={{padding:"10px 12px 6px",fontSize:9,fontFamily:"var(--mono)",fontWeight:500,color:"var(--text3)",letterSpacing:2,textTransform:"uppercase"}}>
+        EXPLORER
+      </div>
+      <div style={{flex:1,overflow:"auto",paddingBottom:8}}>
+        {renderTree(fs)}
+      </div>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// EDITOR TABS + CONTENT
+// ═══════════════════════════════════════════════════════════════
+
+const TabBar = ({tabs,active,onSelect,onClose}) => (
+  <div style={{display:"flex",background:"var(--bg)",borderBottom:"1px solid var(--border)",height:32,flexShrink:0,overflow:"auto"}}>
+    {tabs.map(tab => (
+      <div key={tab.path} onClick={()=>onSelect(tab.path)}
+        style={{display:"flex",alignItems:"center",gap:6,padding:"0 12px",
+          height:32,fontSize:11,cursor:"pointer",
+          background:active===tab.path?"var(--bg2)":"var(--bg)",
+          color:active===tab.path?"var(--white)":"var(--text2)",
+          borderRight:"1px solid var(--border)",
+          borderTop:active===tab.path?"1px solid var(--accent)":"1px solid transparent",
+          minWidth:0,whiteSpace:"nowrap",
+        }}>
+        <FileIcon type={tab.item.type} color={tab.item.color}/>
+        <span style={{overflow:"hidden",textOverflow:"ellipsis"}}>{tab.name}</span>
+        <button onClick={e=>{e.stopPropagation();onClose(tab.path)}}
+          style={{fontSize:12,color:"var(--text3)",padding:"0 2px",marginLeft:4,lineHeight:1}}
+          onMouseEnter={e=>e.currentTarget.style.color="var(--white)"}
+          onMouseLeave={e=>e.currentTarget.style.color="var(--text3)"}
+        >×</button>
+      </div>
+    ))}
+  </div>
+);
+
+// Prompt editor with wiki-link rendering
+const PromptEditor = ({file,path,onNavigate}) => {
+  const [editing,setEditing] = useState(false);
+
+  const renderBody = (body) => {
+    const parts = body.split(/(\[\[[^\]]+\]\]|@[a-z0-9-]+@[\d.]+|\*\*[^*]+\*\*)/g);
+    return parts.map((part,i) => {
+      const link = part.match(/^\[\[([^\]]+)\]\]$/);
+      if(link) {
+        const target = link[1];
+        return <span key={i} onClick={()=>onNavigate(target)} style={{
+          color:"var(--accent2)",fontFamily:"var(--mono)",fontSize:12,cursor:"pointer",
+          textDecoration:"underline",textDecorationStyle:"dotted",textUnderlineOffset:3,
+          transition:"color .1s",
+        }} onMouseEnter={e=>e.currentTarget.style.color="var(--accent)"}
+           onMouseLeave={e=>e.currentTarget.style.color="var(--accent2)"}>↗ {target}</span>;
+      }
+      const sk = part.match(/^@([a-z0-9-]+@[\d.]+)$/);
+      if(sk) {
+        return <span key={i} style={{fontFamily:"var(--mono)",fontSize:11,
+          background:"var(--bg4)",color:"var(--yellow)",padding:"1px 5px",borderRadius:2,
+          border:"1px solid var(--border2)",fontWeight:500,
+        }}>⬡ {sk[1]}</span>;
+      }
+      const bold = part.match(/^\*\*([^*]+)\*\*$/);
+      if(bold) return <strong key={i} style={{color:"var(--white)"}}>{bold[1]}</strong>;
+      return <span key={i}>{part}</span>;
+    });
+  };
+
+  return (
+    <div style={{animation:"fadeIn .15s",height:"100%",display:"flex",flexDirection:"column"}}>
+      {/* Breadcrumb */}
+      <div style={{padding:"6px 16px",borderBottom:"1px solid var(--border)",display:"flex",alignItems:"center",gap:6,fontSize:10,color:"var(--text3)",fontFamily:"var(--mono)"}}>
+        {path.split("/").map((seg,i,arr) => (
+          <React.Fragment key={i}>
+            {i>0 && <span style={{color:"var(--border2)"}}>/</span>}
+            <span style={{color:i===arr.length-1?"var(--text)":"var(--text3)"}}>{seg}</span>
+          </React.Fragment>
+        ))}
+      </div>
+
+      {/* Title + meta bar */}
+      <div style={{padding:"12px 16px",borderBottom:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div>
+          <div style={{fontSize:16,fontWeight:600,color:"var(--white)",letterSpacing:.3}}>{file.title}</div>
+          <div style={{display:"flex",gap:8,marginTop:6}}>
+            {file.skills?.map(s => {
+              const [name] = s.split("@");
+              return <span key={s} style={{fontSize:9,fontFamily:"var(--mono)",padding:"2px 6px",borderRadius:2,
+                background:"var(--bg4)",color:"var(--yellow)",border:"1px solid var(--border)"}}>⬡ {s}</span>;
+            })}
+            {file.criteria && <span style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)"}}>◎ {file.criteria}</span>}
+          </div>
+        </div>
+        <button onClick={()=>setEditing(!editing)} style={{fontSize:9,fontFamily:"var(--mono)",padding:"4px 10px",
+          borderRadius:3,background:editing?"var(--accent)":"var(--bg4)",color:editing?"var(--white)":"var(--text2)",
+          border:`1px solid ${editing?"var(--accent)":"var(--border)"}`,fontWeight:500,letterSpacing:.5}}>
+          {editing?"SAVE":"EDIT"}
+        </button>
+      </div>
+
+      {/* Body with line numbers */}
+      <div style={{flex:1,overflow:"auto",display:"flex"}}>
+        {!editing ? (
+          <>
+            <div style={{padding:"12px 0",width:40,textAlign:"right",flexShrink:0,userSelect:"none"}}>
+              {file.body.split("\n").map((_,i) => (
+                <div key={i} style={{fontSize:11,fontFamily:"var(--mono)",color:"var(--text3)",height:22,lineHeight:"22px",paddingRight:10}}>{i+1}</div>
+              ))}
+            </div>
+            <div style={{flex:1,padding:"12px 16px 12px 8px",borderLeft:"1px solid var(--border)"}}>
+              {file.body.split("\n").map((line,i) => (
+                <div key={i} style={{fontSize:12,fontFamily:"var(--mono)",lineHeight:"22px",color:"var(--text)",whiteSpace:"pre-wrap",minHeight:22}}>
+                  {line ? renderBody(line) : " "}
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <textarea defaultValue={file.body} style={{flex:1,padding:"12px 16px",resize:"none",
+            fontSize:12,lineHeight:"22px",border:"none",outline:"none",borderRadius:0}}/>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Skill viewer
+const SkillViewer = ({file,name}) => (
+  <div style={{padding:20,animation:"fadeIn .15s"}}>
+    <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
+      <span style={{fontSize:28,color:file.color}}>{file.icon}</span>
+      <div>
+        <div style={{fontSize:16,fontWeight:600,color:"var(--white)"}}>{name}</div>
+        <div style={{fontSize:11,color:"var(--text2)",marginTop:2}}>{file.desc}</div>
+      </div>
+    </div>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12,marginBottom:20}}>
+      {[
+        {label:"Score",value:<ScorePill score={file.score}/>,sub:<Trend t={file.trend}/>},
+        {label:"Runs",value:<span style={{fontFamily:"var(--mono)",fontSize:16,fontWeight:600,color:"var(--white)"}}>{file.runs}</span>},
+        {label:"Version",value:<span style={{fontFamily:"var(--mono)",fontSize:16,fontWeight:600,color:"var(--white)"}}>{name.split("@")[1]}</span>},
+      ].map(s => (
+        <div key={s.label} style={{background:"var(--bg3)",borderRadius:4,padding:"10px 14px",border:"1px solid var(--border)"}}>
+          <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,textTransform:"uppercase",marginBottom:4}}>{s.label}</div>
+          <div style={{display:"flex",alignItems:"center",gap:4}}>{s.value}{s.sub}</div>
+        </div>
+      ))}
+    </div>
+    <div style={{background:"var(--bg3)",borderRadius:4,padding:14,border:"1px solid var(--border)"}}>
+      <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,textTransform:"uppercase",marginBottom:8}}>SKILL FILE CONTENTS</div>
+      <div style={{fontFamily:"var(--mono)",fontSize:11,color:"var(--text2)",lineHeight:1.6}}>
+        {`# ${name.split("@")[0]} v${name.split("@")[1]}\n# Bayesian score: ${(file.score*100).toFixed(0)}% (${file.trend})\n# Runs: ${file.runs}\n\n${file.desc}\n\n---\nThis skill file is loaded into the prompt package\nat runtime. Contents are injected as SKILLS/${name}.md\nin the chain's working directory.`}
+      </div>
+    </div>
+  </div>
+);
+
+// Output file — always empty or a link, never content
+const OutputViewer = ({file,name,generatedOutputs,onNavigate}) => {
+  const gen = generatedOutputs[name];
+  const worktreePath = gen ? gen.path : null;
+  const referencedBy = {
+    "ast.json":["prompts/chain-root.md","prompts/validate-output.md"],
+    "macros.json":["prompts/chain-root.md","prompts/decompose-macros.md"],
+    "macros_flat.json":["prompts/decompose-macros.md"],
+    "etl_207.py":["prompts/generate-pyspark.md","prompts/validate-output.md"],
+    "macros.py":["prompts/generate-pyspark.md"],
+    "validation_report.json":["prompts/validate-output.md"],
+  };
+  const refs = referencedBy[name]||[];
+
+  return (
+    <div style={{padding:20,animation:"fadeIn .15s"}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:20}}>
+        <FileIcon type="output" color={gen?"var(--green)":"var(--text3)"}/>
+        <span style={{fontSize:16,fontWeight:600,color:gen?"var(--white)":"var(--text3)"}}>{name}</span>
+        <span style={{fontSize:9,fontFamily:"var(--mono)",padding:"2px 8px",borderRadius:2,
+          background:gen?"var(--green)":"var(--bg4)",color:gen?"var(--bg)":"var(--text3)",fontWeight:500}}>
+          {gen?"GENERATED":"EMPTY"}
+        </span>
+      </div>
+
+      <div style={{background:"var(--bg3)",borderRadius:4,border:`1px ${gen?"solid":"dashed"} var(--border${gen?"":"2"})`,overflow:"hidden"}}>
+        {/* File info row */}
+        <div style={{padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",borderBottom:gen?"1px solid var(--border)":"none"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <span style={{fontSize:20,color:gen?"var(--green)":"var(--text3)"}}>{gen?"○":"○"}</span>
+            <div>
+              <div style={{fontFamily:"var(--mono)",fontSize:11,color:gen?"var(--white)":"var(--text3)"}}>{name}</div>
+              <div style={{fontFamily:"var(--mono)",fontSize:9,color:"var(--text3)",marginTop:1}}>outputs/{name}</div>
+            </div>
+          </div>
+          <div style={{fontFamily:"var(--mono)",fontSize:9,color:"var(--text3)"}}>
+            {gen ? gen.size||"—" : "0 bytes"}
+          </div>
+        </div>
+
+        {gen ? (
+          /* Generated: show as a clickable link to worktree path */
+          <div style={{padding:"12px 14px"}}>
+            <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:10}}>
+              <span style={{fontSize:8,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,textTransform:"uppercase"}}>WORKTREE PATH</span>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:8,padding:"8px 12px",background:"var(--bg)",borderRadius:3,border:"1px solid var(--border)",cursor:"pointer"}}
+              onClick={()=>{}}
+              onMouseEnter={e=>e.currentTarget.style.borderColor="var(--accent)"}
+              onMouseLeave={e=>e.currentTarget.style.borderColor="var(--border)"}>
+              <span style={{color:"var(--accent2)",fontSize:12}}>↗</span>
+              <span style={{fontFamily:"var(--mono)",fontSize:11,color:"var(--accent2)"}}>{worktreePath}</span>
+              <span style={{marginLeft:"auto",fontSize:8,fontFamily:"var(--mono)",color:"var(--text3)",background:"var(--bg3)",padding:"1px 6px",borderRadius:2}}>link</span>
+            </div>
+
+            {/* Git info */}
+            <div style={{marginTop:10,display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+              {[
+                ["Branch",`cop/sprint-13/chain-*`],
+                ["Status","committed"],
+                ["Generated by",refs[0]?.split("/").pop()||"—"],
+                ["Sprint","#13"],
+              ].map(([k,v])=>(
+                <div key={k} style={{display:"flex",justifyContent:"space-between",padding:"3px 0"}}>
+                  <span style={{fontSize:9,color:"var(--text3)"}}>{k}</span>
+                  <span style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text2)"}}>{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          /* Empty: placeholder */
+          <div style={{padding:"28px 14px",textAlign:"center"}}>
+            <div style={{fontFamily:"var(--mono)",fontSize:11,color:"var(--text3)",marginBottom:6}}>
+              This file will be generated when the chain runs.
+            </div>
+            <div style={{fontFamily:"var(--mono)",fontSize:9,color:"var(--text3)"}}>
+              Referenced as [[outputs/{name}]]
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Referenced by */}
+      {refs.length>0 && (
+        <div style={{marginTop:16}}>
+          <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,textTransform:"uppercase",marginBottom:6}}>REFERENCED BY</div>
+          <div style={{display:"flex",flexDirection:"column",gap:4}}>
+            {refs.map(r=>(
+              <div key={r} style={{display:"flex",alignItems:"center",gap:6,padding:"6px 10px",background:"var(--bg3)",borderRadius:3,border:"1px solid var(--border)",cursor:"pointer"}}
+                onClick={()=>onNavigate&&onNavigate(r)}
+                onMouseEnter={e=>e.currentTarget.style.borderColor="var(--accent)"}
+                onMouseLeave={e=>e.currentTarget.style.borderColor="var(--border)"}>
+                <FileIcon type="prompt"/>
+                <span style={{fontFamily:"var(--mono)",fontSize:10,color:"var(--accent2)"}}>{r}</span>
+                <span style={{marginLeft:"auto",fontSize:7,color:"var(--text3)"}}>↗</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Learning viewer
+const LearningViewer = ({file,name}) => (
+  <div style={{padding:20,animation:"fadeIn .15s"}}>
+    <div style={{fontSize:16,fontWeight:600,color:"var(--white)",marginBottom:4}}>Sprint #{file.sprint} Learnings</div>
+    <div style={{fontSize:10,fontFamily:"var(--mono)",color:"var(--text3)",marginBottom:16}}>{name}</div>
+    <div style={{display:"flex",flexDirection:"column",gap:8}}>
+      {file.entries.map((e,i) => (
+        <div key={i} style={{padding:"10px 14px",background:"var(--bg3)",borderRadius:4,
+          border:"1px solid var(--border)",
+          borderLeft:`3px solid ${e.impact==="high"?"var(--accent)":"var(--yellow)"}`,
+        }}>
+          <div style={{fontFamily:"var(--mono)",fontSize:11,color:"var(--text)",lineHeight:1.5}}>💡 {e.text}</div>
+          <div style={{fontSize:8,fontFamily:"var(--mono)",color:"var(--text3)",marginTop:4,textTransform:"uppercase"}}>{e.impact} impact</div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+// Config viewer
+const ConfigViewer = ({file}) => (
+  <div style={{display:"flex",height:"100%"}}>
+    <div style={{padding:"12px 0",width:40,textAlign:"right",flexShrink:0,userSelect:"none"}}>
+      {file.body.split("\n").map((_,i) => (
+        <div key={i} style={{fontSize:11,fontFamily:"var(--mono)",color:"var(--text3)",height:22,lineHeight:"22px",paddingRight:10}}>{i+1}</div>
+      ))}
+    </div>
+    <div style={{flex:1,padding:"12px 16px 12px 8px",borderLeft:"1px solid var(--border)",overflow:"auto"}}>
+      {file.body.split("\n").map((line,i) => (
+        <div key={i} style={{fontFamily:"var(--mono)",fontSize:12,lineHeight:"22px",minHeight:22,
+          color:line.startsWith("#")?"var(--text3)":line.includes(":")?"var(--text)":"var(--text2)"}}>
+          {line.startsWith("#") ? <span style={{color:"var(--text3)"}}>{line}</span> :
+           line.includes(":") ? <><span style={{color:"var(--cyan)"}}>{line.split(":")[0]}</span><span style={{color:"var(--text3)"}}>:</span><span style={{color:"var(--yellow)"}}>{line.split(":").slice(1).join(":")}</span></> :
+           line}
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+
+// ═══════════════════════════════════════════════════════════════
+// SPRINT PANEL — Launch & Board
+// ═══════════════════════════════════════════════════════════════
+
+const SprintPanel = ({fs,chains,setChains,sprintId,onLaunch,generatedOutputs,setGeneratedOutputs,terminalLog,setTerminalLog}) => {
+  const [parallel,setParallel] = useState(3);
+  const [depth,setDepth] = useState(3);
+  const [stopScore,setStopScore] = useState(.90);
+  const launched = chains.length > 0;
+
+  const COLS = [
+    {id:"queued",label:"QUEUED",c:"var(--text3)"},
+    {id:"running",label:"RUN",c:"var(--accent)"},
+    {id:"review",label:"REVIEW",c:"var(--yellow)"},
+    {id:"done",label:"DONE",c:"var(--green)"},
+    {id:"failed",label:"FAIL",c:"var(--red)"},
+  ];
+
+  const handleLaunch = () => {
+    const prompts = fs.prompts.children;
+    const newChains = Object.entries(prompts).slice(0,parallel).map(([name,p],i) => ({
+      id:`C-${String(i+1).padStart(2,"0")}`,name,title:p.title,column:"queued",
+      skills:p.skills||[],depth:"0/"+p.maxDepth||"0/2",score:null,tokens:0,elapsed:"—",
+      worktree:`cop/s${sprintId}/c${i+1}`,learning:null,
+    }));
+    setChains(newChains);
+
+    const log = (msg) => setTerminalLog(p=>[...p,{time:new Date().toLocaleTimeString(),msg}]);
+    log(`$ cop launch --sprint ${sprintId} --parallel ${parallel} --depth ${depth} --stop ${stopScore}`);
+    log(`Creating ${newChains.length} git worktrees...`);
+
+    const sims = [
+      {d:600,  fn:cs=>{log("worktree cop/s13/c1 created (branch cop/sprint-13/chain-1)");log("worktree cop/s13/c2 created");return cs.map((c,i)=>i<2?{...c,column:"running",elapsed:"0s",tokens:5000}:c)}},
+      {d:1800, fn:cs=>{log("C-01: parse_sas running... depth 1/3");log("C-02: decompose running... depth 1/2");return cs.map((c,i)=>i===0?{...c,depth:"1/3",tokens:28000,elapsed:"1m 02s"}:i===1?{...c,depth:"1/2",tokens:18000,elapsed:"42s"}:c)}},
+      {d:3200, fn:cs=>{
+        log("C-02: ✓ done (score: 92%)");log("C-01: review step running...");log("worktree cop/s13/c3 created");
+        setGeneratedOutputs(p=>({...p,"macros_flat.json":{size:"1.2K",path:"cop/s13/c2/outputs/macros_flat.json"}}));
+        return cs.map((c,i)=>i===0?{...c,column:"review",depth:"2/3",score:.84,tokens:52000,elapsed:"2m 31s"}:i===1?{...c,column:"done",depth:"2/2",score:.92,tokens:38000,elapsed:"1m 47s",learning:"SAS %DO with %EVAL need special handling for numeric vars"}:i===2?{...c,column:"running",elapsed:"0s",tokens:8000}:c)
+      }},
+      {d:4800, fn:cs=>{
+        log("C-01: ✓ done (score: 91%)");log("C-03: generating pyspark...");
+        setGeneratedOutputs(p=>({...p,
+          "ast.json":{size:"4.7K",path:"cop/s13/c1/outputs/ast.json"},
+          "macros.json":{size:"2.1K",path:"cop/s13/c1/outputs/macros.json"},
+        }));
+        return cs.map((c,i)=>i===0?{...c,column:"done",depth:"3/3",score:.91,tokens:67000,elapsed:"3m 45s",learning:"Multi-step PROC SQL maps better to CTE chains than nested selects"}:i===2?{...c,depth:"1/2",tokens:31000,elapsed:"1m 15s"}:c)
+      }},
+      {d:6200, fn:cs=>{
+        log("C-03: review step...");
+        if(cs.length>3) log("C-04: z3-solver running...");
+        return cs.map((c,i)=>i===2?{...c,column:"review",depth:"2/2",score:.87,tokens:48000,elapsed:"2m 08s"}:i===3?{...c,column:"running",tokens:12000,elapsed:"0s"}:c)
+      }},
+      {d:7800, fn:cs=>{
+        log("C-03: ✓ done (score: 89%)");
+        if(cs.length>3) log("C-04: ✓ done (score: 94%)");
+        log("");log("═══ Sprint #"+sprintId+" complete ═══");log("Extracting learnings...");log("Copying outputs...");log("Cleaning up worktrees...");log("$ git worktree remove cop/s13/c1 ... c"+cs.length);log("Done. Learnings saved to learnings/sprint-"+sprintId+".md");
+        setGeneratedOutputs(p=>({...p,
+          "etl_207.py":{size:"12.4K",path:"cop/s13/c3/outputs/etl_207.py"},
+          "macros.py":{size:"3.8K",path:"cop/s13/c3/outputs/macros.py"},
+          "validation_report.json":{size:"0.9K",path:"cop/s13/c4/outputs/validation_report.json"},
+        }));
+        return cs.map((c,i)=>i===2?{...c,column:"done",score:.89,tokens:52000,elapsed:"2m 41s",learning:"Jinja2 pyspark_dataframe.j2 is cleaner than inline string building"}:i===3?{...c,column:"done",score:.94,tokens:41000,elapsed:"1m 55s",learning:"Z3 proves NULL propagation correct — no coercion gaps"}:c)
+      }},
+    ];
+
+    let cum=0;
+    sims.forEach(s=>{cum+=s.d;setTimeout(()=>setChains(prev=>s.fn(prev)),cum)});
+  };
+
+  if(!launched) {
+    // Launch config
+    const prompts = Object.entries(fs.prompts.children);
+    const skills = [...new Set(prompts.flatMap(([_,p])=>p.skills||[]))];
+    return (
+      <div style={{padding:20,maxWidth:560,margin:"0 auto",animation:"fadeIn .15s"}}>
+        <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:2,textTransform:"uppercase",marginBottom:12}}>LAUNCH SPRINT #{sprintId}</div>
+        <div style={{background:"var(--bg3)",borderRadius:4,border:"1px solid var(--border)",padding:16,marginBottom:16}}>
+          <div style={{fontSize:14,fontWeight:600,color:"var(--white)",marginBottom:8}}>Chain: SAS → Python Migration</div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:12}}>
+            {prompts.map(([name])=>(
+              <span key={name} style={{fontSize:9,fontFamily:"var(--mono)",padding:"3px 8px",background:"var(--bg4)",borderRadius:3,color:"var(--text)",border:"1px solid var(--border)"}}>◇ {name}</span>
+            ))}
+          </div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {skills.map(s=>(
+              <span key={s} style={{fontSize:9,fontFamily:"var(--mono)",padding:"2px 6px",borderRadius:2,background:"var(--bg4)",color:"var(--yellow)",border:"1px solid var(--border)"}}>⬡ {s}</span>
+            ))}
+          </div>
+        </div>
+
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12,marginBottom:16}}>
+          {[
+            {label:"PARALLEL",values:[1,2,3,4],val:parallel,set:setParallel},
+            {label:"MAX DEPTH",values:[1,2,3,4,5],val:depth,set:setDepth},
+          ].map(ctrl=>(
+            <div key={ctrl.label}>
+              <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,marginBottom:4}}>{ctrl.label}</div>
+              <div style={{display:"flex",border:"1px solid var(--border)",borderRadius:3,overflow:"hidden"}}>
+                {ctrl.values.map(v=>(
+                  <button key={v} onClick={()=>ctrl.set(v)} style={{flex:1,padding:"6px 0",
+                    background:ctrl.val===v?"var(--accent)":"var(--bg4)",
+                    color:ctrl.val===v?"var(--white)":"var(--text2)",
+                    fontFamily:"var(--mono)",fontSize:12,fontWeight:500,borderRight:"1px solid var(--border)",
+                  }}>{v}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div>
+            <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,marginBottom:4}}>STOP ≥</div>
+            <div style={{display:"flex",border:"1px solid var(--border)",borderRadius:3,overflow:"hidden"}}>
+              {[.80,.85,.90,.95].map(v=>(
+                <button key={v} onClick={()=>setStopScore(v)} style={{flex:1,padding:"6px 0",
+                  background:stopScore===v?"var(--accent)":"var(--bg4)",
+                  color:stopScore===v?"var(--white)":"var(--text2)",
+                  fontFamily:"var(--mono)",fontSize:10,fontWeight:500,borderRight:"1px solid var(--border)",
+                }}>{(v*100).toFixed(0)}%</button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <button onClick={handleLaunch} style={{width:"100%",padding:"14px 0",background:"var(--accent)",color:"var(--white)",
+          borderRadius:4,fontFamily:"var(--mono)",fontSize:12,fontWeight:500,letterSpacing:2,textTransform:"uppercase"}}>
+          ▶ LAUNCH {parallel} CHAINS · DEPTH {depth}
+        </button>
+      </div>
+    );
+  }
+
+  // Board view
+  return (
+    <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",flex:1,overflow:"auto"}}>
+        {COLS.map(col=>{
+          const colChains = chains.filter(c=>c.column===col.id);
+          return (
+            <div key={col.id} style={{borderRight:"1px solid var(--border)",display:"flex",flexDirection:"column"}}>
+              <div style={{padding:"8px 10px",borderBottom:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"space-between",flexShrink:0}}>
+                <div style={{display:"flex",alignItems:"center",gap:4}}>
+                  <span style={{width:6,height:6,borderRadius:1,background:col.c}}/>
+                  <span style={{fontFamily:"var(--mono)",fontSize:9,fontWeight:500,color:"var(--text2)",letterSpacing:1}}>{col.label}</span>
+                </div>
+                <span style={{fontFamily:"var(--mono)",fontSize:11,fontWeight:600,color:col.c}}>{colChains.length}</span>
+              </div>
+              <div style={{padding:6,flex:1,overflow:"auto",display:"flex",flexDirection:"column",gap:4}}>
+                {colChains.map(card=>(
+                  <div key={card.id} style={{background:"var(--bg3)",border:"1px solid var(--border)",borderRadius:4,padding:"8px 10px",position:"relative",animation:"slideUp .2s"}}>
+                    {card.column==="running" && <span style={{position:"absolute",top:6,right:6,width:5,height:5,borderRadius:"50%",background:"var(--accent)",animation:"pulse 1.5s infinite"}}/>}
+                    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
+                      <span style={{fontSize:8,fontFamily:"var(--mono)",color:"var(--text3)"}}>{card.id}</span>
+                      <ScorePill score={card.score} s="xs"/>
+                    </div>
+                    <div style={{fontSize:11,fontWeight:500,color:"var(--white)",lineHeight:1.3,marginBottom:4}}>{card.title}</div>
+                    <div style={{display:"flex",gap:6,fontSize:8,fontFamily:"var(--mono)",color:"var(--text3)"}}>
+                      <span>⟳{card.depth}</span><span>{card.elapsed}</span>
+                    </div>
+                    {card.learning && (
+                      <div style={{marginTop:6,padding:"4px 6px",background:"var(--bg)",borderRadius:2,borderLeft:"2px solid var(--accent)"}}>
+                        <div style={{fontSize:8,fontFamily:"var(--mono)",color:"var(--accent2)",lineHeight:1.3}}>💡 {card.learning}</div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// TERMINAL PANEL — Bottom
+// ═══════════════════════════════════════════════════════════════
+
+const TerminalPanel = ({log,height,onResize}) => {
+  const endRef = useRef(null);
+  useEffect(()=>{endRef.current?.scrollIntoView({behavior:"smooth"})},[log]);
+
+  return (
+    <div style={{height,borderTop:"1px solid var(--border)",display:"flex",flexDirection:"column",flexShrink:0}}>
+      <div style={{padding:"4px 12px",background:"var(--bg)",borderBottom:"1px solid var(--border)",
+        display:"flex",alignItems:"center",justifyContent:"space-between",cursor:"ns-resize",flexShrink:0}}
+        onDoubleClick={()=>onResize(height===28?160:28)}>
+        <div style={{display:"flex",gap:12}}>
+          {["TERMINAL","PROBLEMS","OUTPUT"].map((t,i)=>(
+            <span key={t} style={{fontSize:9,fontFamily:"var(--mono)",fontWeight:500,
+              color:i===0?"var(--white)":"var(--text3)",letterSpacing:.5,
+              borderBottom:i===0?"1px solid var(--accent)":"none",padding:"2px 0"}}>{t}</span>
+          ))}
+        </div>
+        <button onClick={()=>onResize(height===28?160:28)} style={{fontSize:10,color:"var(--text3)"}}>
+          {height===28?"▲":"▼"}
+        </button>
+      </div>
+      {height>28 && (
+        <div style={{flex:1,overflow:"auto",padding:"6px 12px",background:"var(--bg)",fontFamily:"var(--mono)",fontSize:10}}>
+          {log.map((entry,i)=>(
+            <div key={i} style={{lineHeight:"18px",color:
+              entry.msg.includes("✓")?"var(--green)":
+              entry.msg.includes("✗")||entry.msg.includes("FAIL")?"var(--red)":
+              entry.msg.startsWith("$")?"var(--cyan)":
+              entry.msg.startsWith("═")?"var(--accent)":
+              "var(--text2)",
+              whiteSpace:"pre-wrap",
+            }}>
+              <span style={{color:"var(--text3)",marginRight:8}}>{entry.time}</span>
+              {entry.msg}
+            </div>
+          ))}
+          <div ref={endRef}/>
+          {log.length===0 && <span style={{color:"var(--text3)"}}>Ready. Configure and launch a sprint.</span>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// STATUS BAR
+// ═══════════════════════════════════════════════════════════════
+
+const StatusBar = ({sprintId,chains,tokenBudget}) => {
+  const running = chains.filter(c=>c.column==="running").length;
+  const done = chains.filter(c=>c.column==="done").length;
+  const totalTokens = chains.reduce((a,c)=>a+c.tokens,0);
+  const pct = (totalTokens/tokenBudget)*100;
+
+  return (
+    <div style={{height:22,background:"var(--accent)",display:"flex",alignItems:"center",padding:"0 10px",
+      justifyContent:"space-between",fontFamily:"var(--mono)",fontSize:9,color:"#fff",flexShrink:0,letterSpacing:.3}}>
+      <div style={{display:"flex",gap:14,alignItems:"center"}}>
+        <span>⚡ CoP v0.2</span>
+        <span>Sprint #{sprintId}</span>
+        {running>0 && <span style={{display:"flex",alignItems:"center",gap:3}}>
+          <span style={{width:5,height:5,borderRadius:"50%",background:"#fff",animation:"pulse 1.2s infinite"}}/>
+          {running} running
+        </span>}
+        {done>0 && <span>✓ {done} done</span>}
+      </div>
+      <div style={{display:"flex",gap:14,alignItems:"center"}}>
+        <span>{(totalTokens/1000).toFixed(0)}K / {(tokenBudget/1000000).toFixed(0)}M tokens</span>
+        <div style={{width:60,height:3,background:"rgba(255,255,255,.3)",borderRadius:0,overflow:"hidden"}}>
+          <div style={{width:`${Math.min(pct,100)}%`,height:"100%",background:"#fff",transition:"width .4s"}}/>
+        </div>
+        <span>UTF-8</span>
+      </div>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// LEARNINGS SIDEBAR PANEL
+// ═══════════════════════════════════════════════════════════════
+
+const LearningsSidebar = ({fs}) => {
+  const allLearnings = Object.values(fs.learnings.children).flatMap(f=>f.entries.map(e=>({...e,sprint:f.sprint})));
+  const skills = Object.entries(fs.skills.children).sort((a,b)=>b[1].score-a[1].score);
+
+  return (
+    <div style={{padding:12,overflow:"auto",height:"100%",animation:"fadeIn .15s"}}>
+      <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:2,textTransform:"uppercase",marginBottom:10}}>KNOWLEDGE BASE</div>
+
+      {/* Skill rankings */}
+      <div style={{marginBottom:16}}>
+        <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,marginBottom:6}}>SKILL EFFECTIVENESS</div>
+        {skills.map(([name,sk],i)=>(
+          <div key={name} style={{display:"flex",alignItems:"center",gap:6,padding:"4px 6px",background:i%2===0?"var(--bg3)":"transparent",borderRadius:2,marginBottom:1}}>
+            <span style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--accent)",fontWeight:500,width:12,textAlign:"right"}}>{i+1}</span>
+            <span style={{fontSize:10,color:sk.color}}>{sk.icon}</span>
+            <span style={{flex:1,fontFamily:"var(--mono)",fontSize:9,color:"var(--text)"}}>{name}</span>
+            <Trend t={sk.trend}/>
+            <ScorePill score={sk.score} s="xs"/>
+          </div>
+        ))}
+      </div>
+
+      {/* Markov transitions */}
+      <div style={{marginBottom:16}}>
+        <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,marginBottom:6}}>TRANSITIONS</div>
+        {[{f:"Run",t:"Done",p:.72},{f:"Run",t:"Review",p:.18},{f:"Run",t:"Fail",p:.10},{f:"Review",t:"Done",p:.85},{f:"Review",t:"Retry",p:.15}].map((tr,i)=>(
+          <div key={i} style={{display:"flex",alignItems:"center",gap:4,marginBottom:3}}>
+            <span style={{fontSize:8,fontFamily:"var(--mono)",color:"var(--text3)",width:40,textAlign:"right"}}>{tr.f}</span>
+            <span style={{fontSize:7,color:"var(--border2)"}}>→</span>
+            <span style={{fontSize:8,fontFamily:"var(--mono)",color:"var(--text2)",width:34}}>{tr.t}</span>
+            <div style={{flex:1,height:3,background:"var(--bg4)",borderRadius:0,overflow:"hidden"}}>
+              <div style={{width:`${tr.p*100}%`,height:"100%",background:tr.t==="Done"?"var(--green)":tr.t==="Fail"?"var(--red)":"var(--yellow)"}}/>
+            </div>
+            <span style={{fontSize:8,fontFamily:"var(--mono)",color:"var(--text2)",width:24,textAlign:"right"}}>{(tr.p*100).toFixed(0)}%</span>
+          </div>
+        ))}
+      </div>
+
+      {/* All learnings */}
+      <div>
+        <div style={{fontSize:9,fontFamily:"var(--mono)",color:"var(--text3)",letterSpacing:1,marginBottom:6}}>ALL LEARNINGS ({allLearnings.length})</div>
+        {allLearnings.map((l,i)=>(
+          <div key={i} style={{padding:"6px 8px",marginBottom:4,background:"var(--bg3)",borderRadius:3,
+            borderLeft:`2px solid ${l.impact==="high"?"var(--accent)":"var(--yellow)"}`}}>
+            <div style={{fontFamily:"var(--mono)",fontSize:9,color:"var(--text)",lineHeight:1.4}}>{l.text}</div>
+            <div style={{fontSize:7,fontFamily:"var(--mono)",color:"var(--text3)",marginTop:3}}>Sprint #{l.sprint} · {l.impact}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════════
+
+const App = () => {
+  const [fs,setFs] = useState(makeFS);
+  const [activity,setActivity] = useState("explorer");
+  const [tabs,setTabs] = useState([{path:"prompts/chain-root.md",name:"chain-root.md",item:fs.prompts.children["chain-root.md"]}]);
+  const [activeTab,setActiveTab] = useState("prompts/chain-root.md");
+  const [chains,setChains] = useState([]);
+  const [sprintId] = useState(13);
+  const [terminalLog,setTerminalLog] = useState([]);
+  const [terminalH,setTerminalH] = useState(28);
+  const [generatedOutputs,setGeneratedOutputs] = useState({});
+
+  const openFile = (path,item) => {
+    if(!item || item.type==="folder") return;
+    const name = path.split("/").pop();
+    if(!tabs.find(t=>t.path===path)) {
+      setTabs(prev=>[...prev,{path,name,item}]);
+    }
+    setActiveTab(path);
+    setActivity("explorer");
+  };
+
+  const closeTab = (path) => {
+    setTabs(prev=>{
+      const next = prev.filter(t=>t.path!==path);
+      if(activeTab===path && next.length>0) setActiveTab(next[next.length-1].path);
+      return next;
+    });
+  };
+
+  // Navigate from [[links]] in prompts
+  const handleNavigate = (target) => {
+    const parts = target.split("/");
+    let node = fs;
+    for(const p of parts) node = node?.children?.[p] || node?.[p];
+    if(node) openFile(target,node);
+  };
+
+  const resolveFile = (path) => {
+    const parts = path.split("/");
+    let node = fs;
+    for(const p of parts) node = node?.children?.[p] || node?.[p];
+    return node;
+  };
+
+  const activeItem = resolveFile(activeTab);
+  const running = chains.filter(c=>c.column==="running").length;
+
+  // Show right sidebar based on activity
+  const showSidebar = activity==="explorer" || activity==="learnings";
+  const showSprint = activity==="sprint" || activity==="board";
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",height:"100vh"}}>
+      <div style={{display:"flex",flex:1,overflow:"hidden"}}>
+        {/* Activity Bar */}
+        <ActivityBar active={activity} onChange={setActivity} runningCount={running}/>
+
+        {/* Sidebar */}
+        {activity==="explorer" && <Explorer fs={fs} setFs={setFs} onFileClick={openFile} activeFile={activeTab} generatedOutputs={generatedOutputs}/>}
+        {activity==="learnings" && (
+          <div style={{width:260,background:"var(--bg2)",borderRight:"1px solid var(--border)",overflow:"hidden"}}>
+            <LearningsSidebar fs={fs}/>
+          </div>
+        )}
+
+        {/* Main area */}
+        <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          {(activity==="sprint"||activity==="board") ? (
+            /* Sprint / Board fills main area */
+            <div style={{flex:1,overflow:"hidden"}}>
+              <SprintPanel fs={fs} chains={chains} setChains={setChains} sprintId={sprintId}
+                onLaunch={()=>{}} generatedOutputs={generatedOutputs}
+                setGeneratedOutputs={setGeneratedOutputs}
+                terminalLog={terminalLog} setTerminalLog={setTerminalLog}/>
+            </div>
+          ) : (
+            /* Editor area */
+            <>
+              <TabBar tabs={tabs} active={activeTab} onSelect={setActiveTab} onClose={closeTab}/>
+              <div style={{flex:1,overflow:"hidden",background:"var(--bg2)"}}>
+                {activeItem?.type==="prompt" && <PromptEditor file={activeItem} path={activeTab} onNavigate={handleNavigate}/>}
+                {activeItem?.type==="skill" && <SkillViewer file={activeItem} name={activeTab.split("/").pop()}/>}
+                {activeItem?.type==="output" && <OutputViewer file={activeItem} name={activeTab.split("/").pop()} generatedOutputs={generatedOutputs} onNavigate={handleNavigate}/>}
+                {activeItem?.type==="learning" && <LearningViewer file={activeItem} name={activeTab.split("/").pop()}/>}
+                {activeItem?.type==="config" && <ConfigViewer file={activeItem}/>}
+                {!activeItem && <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100%",color:"var(--text3)",fontFamily:"var(--mono)",fontSize:11}}>Select a file to open</div>}
+              </div>
+            </>
+          )}
+
+          {/* Terminal */}
+          <TerminalPanel log={terminalLog} height={activity==="sprint"||activity==="board"?160:terminalH} onResize={setTerminalH}/>
+        </div>
+      </div>
+
+      {/* Status bar */}
+      <StatusBar sprintId={sprintId} chains={chains} tokenBudget={5000000}/>
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

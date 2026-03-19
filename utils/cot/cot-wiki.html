@@ -1,0 +1,1979 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CoT Wiki — Chain of Thought Knowledge Base</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0e0e;
+    --surface: #161616;
+    --surface-2: #1e1e1e;
+    --surface-3: #282828;
+    --border: #2a2a2a;
+    --border-hover: #3a3a3a;
+    --text: #e8e4de;
+    --text-dim: #8a8680;
+    --text-muted: #5a5650;
+    --accent: #ff6600;
+    --accent-dim: #cc5200;
+    --accent-glow: rgba(255, 102, 0, 0.08);
+    --link: #ff8833;
+    --link-hover: #ffaa66;
+    --backlink-bg: #1a1510;
+    --tag-bg: #2a2015;
+    --tag-text: #cc8844;
+    --radius: 3px;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    font-size: 15px;
+    min-height: 100vh;
+  }
+
+  /* === LAYOUT === */
+  .app {
+    display: grid;
+    grid-template-columns: 260px 1fr 240px;
+    grid-template-rows: 48px 1fr;
+    min-height: 100vh;
+  }
+
+  /* === TOP BAR === */
+  .topbar {
+    grid-column: 1 / -1;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 16px;
+    z-index: 100;
+  }
+
+  .topbar-logo {
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .topbar-logo::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    background: var(--accent);
+    border-radius: 50%;
+  }
+
+  .topbar-search {
+    flex: 1;
+    max-width: 480px;
+    position: relative;
+  }
+
+  .topbar-search input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 6px 12px 6px 32px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .topbar-search input:focus {
+    border-color: var(--accent);
+  }
+
+  .topbar-search input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .topbar-search::before {
+    content: '⌕';
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 14px;
+    pointer-events: none;
+  }
+
+  .search-results {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    max-height: 360px;
+    overflow-y: auto;
+    display: none;
+    z-index: 200;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+  }
+
+  .search-results.active { display: block; }
+
+  .search-result-item {
+    padding: 10px 14px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+  }
+
+  .search-result-item:hover { background: var(--surface-2); }
+
+  .search-result-item:last-child { border-bottom: none; }
+
+  .search-result-title {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--link);
+  }
+
+  .search-result-snippet {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .btn {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    padding: 5px 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+
+  .btn:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .btn-accent {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #000;
+    font-weight: 600;
+  }
+
+  .btn-accent:hover {
+    background: var(--link);
+    border-color: var(--link);
+    color: #000;
+  }
+
+  /* === SIDEBAR === */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+    overflow-y: auto;
+    height: calc(100vh - 48px);
+    position: sticky;
+    top: 48px;
+  }
+
+  .sidebar-section {
+    margin-bottom: 20px;
+  }
+
+  .sidebar-heading {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    padding: 0 16px;
+    margin-bottom: 6px;
+  }
+
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 16px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-dim);
+    transition: all 0.15s;
+    border-left: 2px solid transparent;
+  }
+
+  .sidebar-item:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  .sidebar-item.active {
+    color: var(--accent);
+    border-left-color: var(--accent);
+    background: var(--accent-glow);
+  }
+
+  .sidebar-item .count {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    background: var(--surface-3);
+    padding: 1px 5px;
+    border-radius: 2px;
+  }
+
+  .sidebar-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 12px 16px;
+  }
+
+  /* === MAIN CONTENT === */
+  .main {
+    padding: 32px 48px;
+    max-width: 820px;
+    overflow-y: auto;
+    height: calc(100vh - 48px);
+  }
+
+  .page-header {
+    margin-bottom: 28px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .page-title {
+    font-family: var(--mono);
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+
+  .page-meta {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .page-tags {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+
+  .tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    background: var(--tag-bg);
+    color: var(--tag-text);
+    padding: 2px 8px;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .tag:hover {
+    background: var(--surface-3);
+  }
+
+  .page-body {
+    font-size: 15px;
+    line-height: 1.8;
+    color: var(--text);
+  }
+
+  .page-body p {
+    margin-bottom: 16px;
+  }
+
+  .page-body h2 {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 600;
+    margin: 32px 0 12px;
+    color: var(--text);
+    letter-spacing: -0.01em;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .page-body h3 {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    margin: 24px 0 8px;
+    color: var(--text-dim);
+  }
+
+  .page-body ul, .page-body ol {
+    margin: 0 0 16px 24px;
+  }
+
+  .page-body li {
+    margin-bottom: 4px;
+  }
+
+  .page-body code {
+    font-family: var(--mono);
+    font-size: 13px;
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: 2px;
+    color: var(--accent);
+  }
+
+  .page-body pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin: 16px 0;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-dim);
+  }
+
+  .page-body blockquote {
+    border-left: 3px solid var(--accent);
+    padding: 8px 16px;
+    margin: 16px 0;
+    background: var(--accent-glow);
+    color: var(--text-dim);
+    font-style: italic;
+  }
+
+  .wiki-link {
+    color: var(--link);
+    cursor: pointer;
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    transition: all 0.15s;
+  }
+
+  .wiki-link:hover {
+    color: var(--link-hover);
+    border-bottom-color: var(--link-hover);
+  }
+
+  .wiki-link.broken {
+    color: #cc4444;
+    border-bottom: 1px dashed #cc4444;
+  }
+
+  /* === BACKLINKS SECTION === */
+  .backlinks-section {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
+
+  .backlinks-heading {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .backlinks-heading::before {
+    content: '←';
+    color: var(--accent);
+  }
+
+  .backlink-card {
+    background: var(--backlink-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .backlink-card:hover {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+
+  .backlink-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--link);
+    margin-bottom: 4px;
+  }
+
+  .backlink-excerpt {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
+  .backlink-excerpt .highlight {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  /* === RIGHT PANEL (TOC) === */
+  .right-panel {
+    padding: 20px 16px;
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    height: calc(100vh - 48px);
+    position: sticky;
+    top: 48px;
+  }
+
+  .toc-heading {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+  }
+
+  .toc-item {
+    font-size: 12px;
+    color: var(--text-dim);
+    padding: 3px 0;
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  .toc-item:hover { color: var(--text); }
+  .toc-item.toc-h3 { padding-left: 12px; font-size: 11px; color: var(--text-muted); }
+
+  .outlinks-section {
+    margin-top: 24px;
+  }
+
+  .outlinks-heading {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+  }
+
+  .outlink-item {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--link);
+    padding: 2px 0;
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  .outlink-item:hover { color: var(--link-hover); }
+
+  .outlink-item::before {
+    content: '→ ';
+    color: var(--text-muted);
+  }
+
+  /* === EDITOR MODAL === */
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    z-index: 500;
+    backdrop-filter: blur(4px);
+  }
+
+  .modal-overlay.active { display: flex; align-items: center; justify-content: center; }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    width: 90%;
+    max-width: 720px;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  }
+
+  .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .modal-title {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .modal-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 18px;
+    padding: 4px;
+    transition: color 0.15s;
+  }
+
+  .modal-close:hover { color: var(--text); }
+
+  .modal-body {
+    padding: 20px;
+    overflow-y: auto;
+    flex: 1;
+  }
+
+  .form-group {
+    margin-bottom: 16px;
+  }
+
+  .form-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    display: block;
+    margin-bottom: 6px;
+  }
+
+  .form-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .form-input:focus { border-color: var(--accent); }
+
+  .form-textarea {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.6;
+    outline: none;
+    resize: vertical;
+    min-height: 300px;
+    transition: border-color 0.2s;
+  }
+
+  .form-textarea:focus { border-color: var(--accent); }
+
+  .form-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* === INDEX PAGE === */
+  .index-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .index-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .index-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(255, 102, 0, 0.08);
+  }
+
+  .index-card-title {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--link);
+    margin-bottom: 6px;
+  }
+
+  .index-card-excerpt {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .index-card-meta {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+
+  .stats-row {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 24px;
+  }
+
+  .stat-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    flex: 1;
+    text-align: center;
+  }
+
+  .stat-value {
+    font-family: var(--mono);
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .stat-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
+
+  /* === GRAPH VIEW === */
+  .graph-container {
+    width: 100%;
+    height: 500px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-top: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .graph-container canvas {
+    width: 100%;
+    height: 100%;
+  }
+
+  @media (max-width: 1024px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar, .right-panel { display: none; }
+    .main { padding: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-logo">CoT Wiki</div>
+    <div class="topbar-search">
+      <input type="text" id="searchInput" placeholder="Search pages... (Ctrl+K)" autocomplete="off">
+      <div class="search-results" id="searchResults"></div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn" onclick="navigateTo('__index__')">Index</button>
+      <button class="btn" onclick="navigateTo('__graph__')">Graph</button>
+      <button class="btn btn-accent" onclick="openEditor()">+ New Page</button>
+    </div>
+  </header>
+
+  <!-- SIDEBAR -->
+  <nav class="sidebar" id="sidebar"></nav>
+
+  <!-- MAIN -->
+  <main class="main" id="mainContent"></main>
+
+  <!-- RIGHT PANEL -->
+  <aside class="right-panel" id="rightPanel"></aside>
+</div>
+
+<!-- EDITOR MODAL -->
+<div class="modal-overlay" id="editorModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="editorTitle">New Page</div>
+      <button class="modal-close" onclick="closeEditor()">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Title</label>
+        <input class="form-input" id="editorPageTitle" placeholder="Page title">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Tags</label>
+        <input class="form-input" id="editorPageTags" placeholder="Comma-separated tags">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Content</label>
+        <textarea class="form-textarea" id="editorPageContent" placeholder="Write your content here...
+
+Use [[Page Title]] to create links to other pages.
+Use ## for headings, **bold**, *italic*, `code`.
+Use --- for horizontal rules."></textarea>
+        <div class="form-hint">Use <code>[[Page Title]]</code> for wiki links. Markdown-like formatting supported.</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeEditor()">Cancel</button>
+      <button class="btn" id="editorDeleteBtn" style="display:none;color:#cc4444;border-color:#cc4444" onclick="deletePage()">Delete</button>
+      <button class="btn btn-accent" onclick="savePage()">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================
+// CoT WIKI ENGINE
+// ============================================
+
+const STORAGE_KEY = 'cot_wiki_pages';
+
+// --- Seed Data ---
+const SEED_PAGES = [
+  {
+    id: 'cot-engine',
+    title: 'CoT Engine',
+    tags: ['core', 'architecture'],
+    content: `The Chain of Thought Engine is the central orchestration system that combines [[Nested Prompt Composition]], [[Agent Orchestration]], and [[Skill Intelligence]] into a unified framework for AI-assisted development workflows.
+
+## Design Philosophy
+
+The engine treats prompts as composable, first-class values — directly inspired by functional programming principles like [[Applicative Functors]] and monadic composition. Each prompt is a transformation that can be chained, nested, and orchestrated across agents.
+
+## Core Components
+
+The engine consists of three tightly integrated subsystems:
+
+1. **Prompt Composer** — Handles the nesting and chaining of prompts using a tree-structured representation. See [[Nested Prompt Composition]].
+2. **Agent Router** — Dispatches composed prompts to the appropriate agents based on skill matching and context. See [[Agent Orchestration]].
+3. **Skill Registry** — Maintains a catalog of capabilities and matches them to tasks. See [[Skill Intelligence]].
+
+## Integration with LineageQ
+
+The CoT Engine is designed to eventually power [[LineageQ]]'s automated audit report generation and [[SQL Lineage Visualization]], allowing the system to reason through complex data lineage chains step by step.
+
+## UI Layer
+
+The interface follows a [[Teenage Engineering Design]] aesthetic — minimal, hardware-inspired, with careful attention to information density and interaction clarity. Built in vanilla JavaScript and [[Alpine.js]] for lightweight reactivity.`,
+    updated: '2026-02-15'
+  },
+  {
+    id: 'nested-prompt-composition',
+    title: 'Nested Prompt Composition',
+    tags: ['core', 'prompts'],
+    content: `Nested Prompt Composition is the technique of building complex prompts by composing smaller, reusable prompt fragments in a tree structure. This is a core pattern within the [[CoT Engine]].
+
+## Concept
+
+Rather than writing monolithic prompts, the system treats each prompt as a node in a tree. Child nodes provide context, constraints, or sub-tasks that feed into parent nodes. This mirrors how [[Recursion Schemes]] decompose complex transformations into composable algebras.
+
+## Tree Structure
+
+A composed prompt tree might look like:
+
+<pre>
+Root Prompt (final synthesis)
+├── Context Prompt (domain knowledge)
+│   ├── Schema Extraction
+│   └── Business Rules
+├── Task Prompt (what to do)
+│   ├── Transformation Spec
+│   └── Validation Criteria
+└── Format Prompt (how to respond)
+    ├── Output Schema
+    └── Examples
+</pre>
+
+## Relation to FP
+
+This directly maps to the concept of [[Catamorphisms]] — folding a tree structure into a single result. Each node is an algebra that transforms its children into a unified prompt. The [[Applicative Functors]] pattern enables independent sub-trees to be evaluated in parallel before being combined.
+
+## Implementation
+
+Currently exploring both vanilla JS for the composition engine and [[Clojure]] for a backend variant that leverages homoiconicity — prompts-as-data-as-code.`,
+    updated: '2026-02-14'
+  },
+  {
+    id: 'agent-orchestration',
+    title: 'Agent Orchestration',
+    tags: ['core', 'agents'],
+    content: `Agent Orchestration is the subsystem of the [[CoT Engine]] responsible for routing composed prompts to the right agents and managing multi-agent workflows.
+
+## Multi-Agent Patterns
+
+The orchestrator supports several patterns:
+
+**Sequential Pipeline** — Agents process in order, each receiving the previous agent's output. Used for transformation chains like parse → validate → transform → emit.
+
+**Parallel Fan-Out** — Multiple agents process the same input independently. Results are merged. Used for tasks like generating alternative solutions.
+
+**Hierarchical Delegation** — A supervisor agent breaks down a task and delegates sub-tasks to specialist agents. This is the primary pattern for complex reasoning in the CoT Engine.
+
+## Skill Matching
+
+The orchestrator queries [[Skill Intelligence]] to find the best agent for each sub-task. Skills are matched based on capability descriptors, context requirements, and historical performance.
+
+## Relation to Elixir
+
+The concurrency model draws inspiration from [[Elixir]]'s actor model and supervision trees. Each agent is conceptually a supervised process that can fail independently without bringing down the pipeline. This maps well to Elixir's OTP patterns.
+
+## State Management
+
+Agent state is managed using an event-sourced approach — every agent action produces an event that is appended to a log. This enables replay, debugging, and audit trails, which is critical for [[LineageQ]]'s compliance requirements.`,
+    updated: '2026-02-13'
+  },
+  {
+    id: 'skill-intelligence',
+    title: 'Skill Intelligence',
+    tags: ['core', 'skills'],
+    content: `Skill Intelligence is the capability-matching layer of the [[CoT Engine]] that maintains a registry of skills and intelligently routes tasks to the most appropriate agent or prompt template.
+
+## Skill Descriptors
+
+Each skill is described by a structured descriptor containing: capability name, input/output types, context requirements, confidence thresholds, and example invocations. This is analogous to a type signature in [[Haskell]] — the skill's type tells the orchestrator what it can handle.
+
+## Matching Algorithm
+
+When [[Agent Orchestration]] receives a sub-task, Skill Intelligence scores all available skills against the task requirements. Scoring considers semantic similarity of task description to skill descriptor, type compatibility between expected input/output, context availability, and historical success rate on similar tasks.
+
+## Skill Composition
+
+Skills can be composed — a complex skill can declare dependencies on simpler skills, forming a DAG. This mirrors the [[Nested Prompt Composition]] pattern at the capability level rather than the prompt level.
+
+## Dynamic Skill Discovery
+
+The system supports runtime skill registration, allowing new capabilities to be added without restarting the engine. This is particularly useful for [[LineageQ]] where new parser skills for different source systems (SAS, Informatica, Oracle ODI, Teradata) can be added incrementally.`,
+    updated: '2026-02-12'
+  },
+  {
+    id: 'lineageq',
+    title: 'LineageQ',
+    tags: ['product', 'company'],
+    content: `LineageQ is a data lineage company serving banks and insurance companies. It extracts automated audit reports and data lineage from legacy systems.
+
+## Supported Systems
+
+Current and planned source system support includes SAS (DI Studio, Enterprise Guide, Base SAS), Informatica (PowerCenter, IDMC), Oracle ODI, Teradata, Snowflake (including [[dbt Models]]), and Redshift (planned).
+
+## Architecture
+
+The system uses a functional programming approach with [[Clojure]] as the primary backend language, leveraging Instaparse for grammar-to-parser generation. The [[CoT Engine]] will power the automated reasoning layer for audit report generation.
+
+## Correctness Guarantees
+
+LineageQ targets 99.9% correctness through [[Z3 Solver]] validation and functional programming approaches like immutable data structures, referential transparency, and property-based testing.
+
+## Visualization
+
+Data lineage is visualized using [[SQL Lineage Visualization]] tools built with React Flow, D3.js, and Cytoscape.js. The UI follows [[Teenage Engineering Design]] principles.
+
+## Deployment
+
+Current roadmap prioritizes Snowflake Docker implementation, followed by Redshift support, then [[Fly.io]] deployment for cloud hosting.`,
+    updated: '2026-02-10'
+  },
+  {
+    id: 'sql-lineage-visualization',
+    title: 'SQL Lineage Visualization',
+    tags: ['visualization', 'ui'],
+    content: `SQL Lineage Visualization is the graph-based UI for displaying data lineage relationships extracted by [[LineageQ]].
+
+## Technology Comparison
+
+Three libraries have been evaluated for rendering lineage graphs:
+
+**React Flow** — Best for interactive, editable graphs. Strong ecosystem, good performance with virtualization. Preferred for the main editor view.
+
+**D3.js** — Maximum flexibility for custom layouts. Used for specialized visualizations like column-level lineage and impact analysis trees.
+
+**Cytoscape.js** — Best for large graph analysis (1000+ nodes). Supports advanced graph algorithms natively. Used for the full-system overview.
+
+## Layout Strategies
+
+For DAG-style lineage graphs, the system uses Dagre for left-to-right hierarchical layout, ELK for large graphs with complex edge routing, and custom force-directed layouts for exploratory views.
+
+## Interaction Patterns
+
+The visualization supports click-to-focus with neighborhood highlighting, column-level lineage drill-down, impact analysis (forward/backward trace), search and filter by table/column/transformation, and drag-and-drop for manual lineage annotation (inspired by IDMC's visual interface).
+
+## Performance
+
+For graphs with thousands of nodes, the system implements viewport culling (only render visible nodes), level-of-detail rendering (simplify distant nodes), and Web Worker-based layout computation.
+
+## Integration with CoT
+
+The [[CoT Engine]] can analyze lineage graphs to generate natural language explanations of data flows, which feeds into [[LineageQ]]'s automated audit reports.`,
+    updated: '2026-02-11'
+  },
+  {
+    id: 'teenage-engineering-design',
+    title: 'Teenage Engineering Design',
+    tags: ['design', 'ui'],
+    content: `Teenage Engineering Design refers to the aesthetic direction adopted across [[CoT Engine]] and [[LineageQ]] interfaces, inspired by the Swedish electronics company Teenage Engineering.
+
+## Principles
+
+**Industrial Minimalism** — Clean surfaces with purposeful density. Every element earns its space. No decorative noise.
+
+**Hardware Metaphor** — UI elements that feel like physical controls: knobs, switches, sliders with satisfying tactile feedback through micro-animations.
+
+**Monospace Typography** — Technical precision communicated through monospace fonts. Information density without visual clutter.
+
+**Warm Neutrals + Accent** — Dark backgrounds with warm gray tones and a single bright accent color (typically orange) for active states and highlights.
+
+**Grid Discipline** — Strict alignment to an underlying grid, but with intentional breaks for visual hierarchy.
+
+## Implementation
+
+The design is implemented using CSS custom properties for theming, vanilla JavaScript and [[Alpine.js]] for interactivity, minimal dependencies — no heavy UI frameworks, and progressive enhancement — works without JS, enhanced with it.
+
+## Color System
+
+<pre>
+Background:  #0e0e0e (near-black)
+Surface:     #161616 (panels)
+Border:      #2a2a2a (subtle lines)
+Text:        #e8e4de (warm white)
+Accent:      #ff6600 (TE orange)
+</pre>
+
+This palette creates a focused, low-distraction environment suitable for technical work.`,
+    updated: '2026-02-09'
+  },
+  {
+    id: 'recursion-schemes',
+    title: 'Recursion Schemes',
+    tags: ['fp', 'theory'],
+    content: `Recursion Schemes are a family of patterns from category theory that provide structured ways to traverse and transform recursive data structures. They are a key theoretical foundation for the [[CoT Engine]]'s approach to prompt composition and data transformation.
+
+## Key Schemes
+
+**Catamorphism (fold)** — Collapses a structure bottom-up. Used in [[Nested Prompt Composition]] to fold a prompt tree into a single composed prompt. Also central to [[LineageQ]]'s SQL AST transformations. See [[Catamorphisms]].
+
+**Anamorphism (unfold)** — Builds a structure top-down from a seed. Used to expand a high-level task into a tree of sub-tasks in [[Agent Orchestration]].
+
+**Hylomorphism** — Composition of an anamorphism followed by a catamorphism. Unfold into a tree, then fold it back. This is the pattern for decompose-then-synthesize workflows.
+
+**Paramorphism** — Like a catamorphism but with access to the original sub-structure. Useful for transformations that need context about what was transformed.
+
+## Application to SQL Parsing
+
+In [[LineageQ]], SQL ASTs are processed using catamorphisms. Each node type (SELECT, JOIN, WHERE, etc.) has an algebra that extracts lineage information. The scheme ensures complete coverage of all node types and composable transformation logic.
+
+## Relation to FP Languages
+
+Best supported in [[Haskell]] (via recursion-schemes library), [[Clojure]] (via custom implementations leveraging homoiconicity), and Scala (via Matryoshka library).`,
+    updated: '2026-02-08'
+  },
+  {
+    id: 'catamorphisms',
+    title: 'Catamorphisms',
+    tags: ['fp', 'theory'],
+    content: `A Catamorphism is a generalization of the fold operation from lists to arbitrary recursive data structures. It is the most commonly used [[Recursion Schemes]] pattern in the [[CoT Engine]] and [[LineageQ]].
+
+## Definition
+
+A catamorphism takes an algebra (a function that handles one layer of the structure) and recursively applies it bottom-up. For a tree:
+
+<pre>
+cata :: Functor f => (f a -> a) -> Fix f -> a
+cata algebra = algebra . fmap (cata algebra) . unFix
+</pre>
+
+## Practical Example
+
+In [[SQL Lineage Visualization]], a catamorphism over a SQL AST might extract all table references:
+
+<pre>
+extractTables :: SqlExpr -> Set TableName
+-- For a SELECT: union the tables from FROM clause and sub-queries
+-- For a JOIN: collect both sides
+-- For a subquery: recurse into the sub-select
+</pre>
+
+## Why Catamorphisms Matter
+
+They guarantee termination (no infinite recursion), ensure complete coverage (every node is handled), compose well (multiple catamorphisms can be fused), and separate recursion from logic (the scheme handles traversal).
+
+## Use in Prompt Folding
+
+The [[Nested Prompt Composition]] system uses a catamorphism to fold a prompt tree into a final prompt string. Each node type (context, task, format, example) has its own algebra that determines how children are combined.`,
+    updated: '2026-02-07'
+  },
+  {
+    id: 'applicative-functors',
+    title: 'Applicative Functors',
+    tags: ['fp', 'theory'],
+    content: `Applicative Functors are a typeclass that sits between Functor and Monad, enabling independent effectful computations to be combined. They play a key role in the [[CoT Engine]]'s parallel prompt evaluation strategy.
+
+## Why Applicatives Over Monads
+
+Monadic composition is inherently sequential — each step can depend on the result of the previous step. Applicative composition allows independent computations to proceed in parallel. In the context of [[Agent Orchestration]], this means independent sub-tasks can be dispatched simultaneously.
+
+## Application in CoT
+
+In [[Nested Prompt Composition]], sibling nodes in a prompt tree are independent of each other. Using applicative composition, the engine can evaluate all sibling prompts in parallel, then combine them:
+
+<pre>
+composedPrompt = combineResults
+  <$> evaluateContext contextPrompt
+  <*> evaluateTask taskPrompt
+  <*> evaluateFormat formatPrompt
+</pre>
+
+## Validation Use Case
+
+In [[LineageQ]]'s correctness validation, applicative functors enable collecting all validation errors rather than stopping at the first one. This is the classic \`Validation\` applicative vs. the \`Either\` monad pattern.
+
+## Implementation
+
+In [[Clojure]], applicatives can be implemented using the \`cats\` library. In Python, the \`returns\` library provides applicative patterns. The [[CoT Engine]] abstracts over these implementations to support multiple backend languages.`,
+    updated: '2026-02-06'
+  },
+  {
+    id: 'clojure',
+    title: 'Clojure',
+    tags: ['language', 'tools'],
+    content: `Clojure is the primary backend language for [[LineageQ]] and a potential implementation language for the [[CoT Engine]]'s prompt composition layer.
+
+## Why Clojure
+
+**Homoiconicity** — Code is data. Prompts can be represented as Clojure data structures and manipulated with the full power of the language. This is invaluable for [[Nested Prompt Composition]] where prompts are essentially trees of s-expressions.
+
+**Instaparse** — Clojure's grammar-to-parser library is used for building parsers for SAS, SQL, and other source languages in [[LineageQ]]. It's simpler and more maintainable than traditional parser generators.
+
+**Immutability** — All data structures are immutable by default, which aligns with the functional approach to data transformation and supports the 99.9% correctness target.
+
+**REPL-Driven Development** — Interactive development workflow that enables rapid iteration on parser rules and transformation logic.
+
+## ClojureScript
+
+The frontend components of [[LineageQ]] may use ClojureScript for parts of the [[SQL Lineage Visualization]] that benefit from shared code between frontend and backend (e.g., graph algorithms, lineage data structures).
+
+## Hybrid Architecture
+
+The planned architecture combines Clojure for code-as-data manipulation and compiler/parser work with [[Elixir]] for concurrency, web serving, and real-time features. See [[Agent Orchestration]] for how the concurrency model maps.`,
+    updated: '2026-02-05'
+  },
+  {
+    id: 'elixir',
+    title: 'Elixir',
+    tags: ['language', 'tools'],
+    content: `Elixir serves as the concurrency and web layer in the hybrid architecture alongside [[Clojure]], and provides the inspiration for [[Agent Orchestration]] patterns in the [[CoT Engine]].
+
+## Role in Architecture
+
+While [[Clojure]] handles the parsing, transformation, and prompt composition work, Elixir handles HTTP/WebSocket serving (Phoenix), real-time lineage graph updates (LiveView), agent supervision and fault tolerance (OTP), and background job processing for large-scale lineage extraction.
+
+## OTP Patterns in CoT
+
+The [[CoT Engine]]'s agent orchestration directly borrows from OTP: **GenServer** maps to individual agents maintaining state, **Supervisor** maps to the orchestrator managing agent lifecycles, **Task** maps to parallel prompt evaluations (see [[Applicative Functors]]), and **Registry** maps to [[Skill Intelligence]]'s skill catalog.
+
+## Future Vision
+
+Elixir's strength in IoT and distributed systems positions it for the long-term vision of physical digital twins. The progression is: business digital twins with [[Clojure]] and s-expressions → physical digital twins with Elixir and IoT → venture capital data intelligence platform.`,
+    updated: '2026-02-04'
+  },
+  {
+    id: 'haskell',
+    title: 'Haskell',
+    tags: ['language', 'tools'],
+    content: `Haskell provides the theoretical foundation for many patterns used in the [[CoT Engine]] and [[LineageQ]], particularly [[Recursion Schemes]], [[Applicative Functors]], and type-level programming.
+
+## Influence on Design
+
+While not the primary implementation language, Haskell's type system and abstractions inform the design of key systems: the recursion-schemes library inspired the [[Catamorphisms]]-based approach to SQL AST transformation, the Validation applicative pattern is used for error accumulation in [[LineageQ]], and free monads influenced the [[Agent Orchestration]] DSL design.
+
+## Z3 Integration
+
+[[Haskell]]'s strong type system and the SBV library provide a clean interface to the [[Z3 Solver]], which is used for formal verification of lineage correctness in [[LineageQ]].
+
+## Practical Considerations
+
+Despite its elegance, Haskell was not chosen as the primary language due to smaller talent pool (critical for a 5-person company), slower iteration speed compared to [[Clojure]]'s REPL-driven workflow, and less mature web ecosystem compared to [[Elixir]].`,
+    updated: '2026-02-03'
+  },
+  {
+    id: 'z3-solver',
+    title: 'Z3 Solver',
+    tags: ['verification', 'tools'],
+    content: `The Z3 Solver is a theorem prover from Microsoft Research used in [[LineageQ]] to formally verify data lineage correctness, targeting the 99.9% accuracy goal.
+
+## Application in LineageQ
+
+Z3 is used to verify that parsed lineage graphs are semantically complete (all data flows are captured), that transformation logic preserves data relationships, and that generated audit reports accurately reflect the underlying lineage.
+
+## Verification Approach
+
+Lineage relationships are encoded as Z3 constraints. For example, if table A feeds into table B via a SQL transformation, Z3 can verify that all columns in B's SELECT are traceable to columns in A (or to literal values/functions).
+
+## Integration Path
+
+The verification layer sits between [[LineageQ]]'s parser output and the [[SQL Lineage Visualization]] layer. It acts as a formal correctness gate — lineage that fails verification is flagged for manual review.
+
+## Relation to FP
+
+Z3's constraint-based approach complements the functional programming methodology. Constraints are declarative (like [[Haskell]] type signatures), composable (like [[Applicative Functors]]), and total (like [[Catamorphisms]]).`,
+    updated: '2026-02-02'
+  },
+  {
+    id: 'alpine-js',
+    title: 'Alpine.js',
+    tags: ['tools', 'ui'],
+    content: `Alpine.js is a lightweight JavaScript framework used for reactivity in the [[CoT Engine]]'s UI layer, chosen for its minimal footprint and alignment with the [[Teenage Engineering Design]] philosophy.
+
+## Why Alpine.js
+
+At ~15KB, Alpine adds just enough reactivity without the overhead of React or Vue. It works directly in HTML with \`x-data\`, \`x-bind\`, and \`x-on\` directives — no build step required. This fits the preference for HTML-first development and progressive enhancement.
+
+## Usage in CoT Engine
+
+Alpine handles prompt tree visualization state (expand/collapse nodes), skill registry filtering and search, agent status dashboard reactivity, and form interactions in the prompt editor.
+
+## Compared to React
+
+For [[SQL Lineage Visualization]], React (with React Flow) is used because the graph interaction requirements demand a virtual DOM and component lifecycle. But for the [[CoT Engine]]'s configuration and monitoring UI, Alpine's simplicity wins.
+
+## Vanilla JS Fallback
+
+Some components are implemented in pure vanilla JavaScript for maximum portability, with Alpine layered on for enhanced interactivity where needed.`,
+    updated: '2026-02-01'
+  },
+  {
+    id: 'dbt-models',
+    title: 'dbt Models',
+    tags: ['product', 'data'],
+    content: `dbt (data build tool) Models are a key target for [[LineageQ]]'s Snowflake implementation, extracting lineage from dbt's SQL-based transformation layer.
+
+## Lineage Extraction
+
+dbt models define SQL transformations with ref() and source() macros that create an explicit dependency graph. [[LineageQ]] parses these to extract model-to-model lineage, column-level lineage within transformations, source-to-model lineage, and test coverage mapping.
+
+## Integration with CoT
+
+The [[CoT Engine]] assists in analyzing complex dbt models by breaking down multi-CTE queries into understandable lineage chains, generating natural language explanations of transformation logic, and identifying gaps in test coverage.
+
+## Snowflake Docker Implementation
+
+The current roadmap priority is containerized Snowflake + dbt lineage extraction, deployed via Docker. This includes connecting to Snowflake metadata, parsing dbt project files (YAML + SQL), extracting and validating lineage with [[Z3 Solver]], and visualizing results in [[SQL Lineage Visualization]].`,
+    updated: '2026-01-30'
+  },
+  {
+    id: 'fly-io',
+    title: 'Fly.io',
+    tags: ['deployment', 'tools'],
+    content: `Fly.io is the planned cloud deployment platform for [[LineageQ]], chosen for its developer experience and edge computing model.
+
+## Why Fly.io
+
+Fly.io runs containers on bare metal servers distributed globally. This is advantageous for [[LineageQ]] because it offers simple Docker deployment (aligning with the Snowflake Docker implementation), edge proximity for bank clients with data residency requirements, cost-effective scaling for a 5-person company, and native support for [[Elixir]] (the platform was built by ex-Heroku engineers who love Elixir).
+
+## Deployment Architecture
+
+The planned setup includes a [[Clojure]] parser service (GraalVM native image for fast startup), an [[Elixir]] web service (Phoenix + LiveView for [[SQL Lineage Visualization]]), a PostgreSQL database (Fly Postgres), and Redis for caching lineage computation results.
+
+## Security Considerations
+
+For banking clients, Fly.io supports private networking, encrypted volumes, and regional deployment. Some clients may still require on-premises deployment, in which case the Docker-first approach enables easy transition to self-hosted environments.`,
+    updated: '2026-01-28'
+  }
+];
+
+// ============================================
+// WIKI DATA LAYER
+// ============================================
+
+function loadPages() {
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if (stored) {
+    try { return JSON.parse(stored); } catch(e) {}
+  }
+  // First run — seed
+  savePages(SEED_PAGES);
+  return SEED_PAGES;
+}
+
+function savePages(pages) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(pages));
+}
+
+function getPages() { return loadPages(); }
+
+function getPage(id) { return getPages().find(p => p.id === id); }
+
+function slugify(title) {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+function findPageByTitle(title) {
+  const pages = getPages();
+  const lower = title.toLowerCase();
+  return pages.find(p => p.title.toLowerCase() === lower);
+}
+
+// ============================================
+// WIKI LINK PARSING & RENDERING
+// ============================================
+
+function extractWikiLinks(content) {
+  const links = [];
+  const re = /\[\[([^\]]+)\]\]/g;
+  let match;
+  while ((match = re.exec(content)) !== null) {
+    links.push(match[1]);
+  }
+  return [...new Set(links)];
+}
+
+function getBacklinks(pageTitle) {
+  const pages = getPages();
+  const backlinks = [];
+  for (const page of pages) {
+    const links = extractWikiLinks(page.content);
+    if (links.some(l => l.toLowerCase() === pageTitle.toLowerCase())) {
+      // Find the sentence containing the link for excerpt
+      const re = new RegExp(`([^.]*\\[\\[${escapeRegex(pageTitle)}\\]\\][^.]*)`, 'i');
+      const excerptMatch = page.content.match(re);
+      backlinks.push({
+        id: page.id,
+        title: page.title,
+        excerpt: excerptMatch ? excerptMatch[1].replace(/\[\[|\]\]/g, '').trim() : ''
+      });
+    }
+  }
+  return backlinks;
+}
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderMarkdown(content) {
+  let html = content;
+
+  // Wiki links
+  html = html.replace(/\[\[([^\]]+)\]\]/g, (_, title) => {
+    const target = findPageByTitle(title);
+    const cls = target ? 'wiki-link' : 'wiki-link broken';
+    const id = target ? target.id : slugify(title);
+    return `<a class="${cls}" onclick="navigateTo('${id}')" title="${title}">${title}</a>`;
+  });
+
+  // Code blocks
+  html = html.replace(/<pre>([\s\S]*?)<\/pre>/g, '<pre>$1</pre>');
+
+  // Headers
+  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+
+  // Bold/italic
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+
+  // Inline code
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  // Blockquotes
+  html = html.replace(/^> (.+)$/gm, '<blockquote>$1</blockquote>');
+
+  // Horizontal rules
+  html = html.replace(/^---$/gm, '<hr style="border:none;border-top:1px solid var(--border);margin:24px 0">');
+
+  // Paragraphs — wrap lines that aren't already wrapped
+  html = html.split('\n\n').map(block => {
+    block = block.trim();
+    if (!block) return '';
+    if (block.startsWith('<h') || block.startsWith('<pre') || block.startsWith('<blockquote') || 
+        block.startsWith('<hr') || block.startsWith('<ul') || block.startsWith('<ol')) {
+      return block;
+    }
+    return `<p>${block.replace(/\n/g, '<br>')}</p>`;
+  }).join('\n');
+
+  // Lists (simple)
+  html = html.replace(/^(\d+)\. (.+)$/gm, '<li>$2</li>');
+
+  return html;
+}
+
+function extractHeadings(content) {
+  const headings = [];
+  const re = /^(#{2,3}) (.+)$/gm;
+  let match;
+  while ((match = re.exec(content)) !== null) {
+    headings.push({ level: match[1].length, text: match[2] });
+  }
+  return headings;
+}
+
+// ============================================
+// NAVIGATION & RENDERING
+// ============================================
+
+let currentPage = '__index__';
+
+function navigateTo(pageId) {
+  currentPage = pageId;
+  renderSidebar();
+
+  if (pageId === '__index__') {
+    renderIndex();
+  } else if (pageId === '__graph__') {
+    renderGraph();
+  } else {
+    renderPage(pageId);
+  }
+
+  // Scroll main to top
+  document.getElementById('mainContent').scrollTop = 0;
+}
+
+function renderSidebar() {
+  const pages = getPages();
+  const tags = {};
+  pages.forEach(p => {
+    (p.tags || []).forEach(t => {
+      if (!tags[t]) tags[t] = [];
+      tags[t].push(p);
+    });
+  });
+
+  const sortedTags = Object.keys(tags).sort();
+
+  let html = `
+    <div class="sidebar-section">
+      <div class="sidebar-heading">Navigation</div>
+      <div class="sidebar-item ${currentPage === '__index__' ? 'active' : ''}" onclick="navigateTo('__index__')">
+        ◈ All Pages <span class="count">${pages.length}</span>
+      </div>
+      <div class="sidebar-item ${currentPage === '__graph__' ? 'active' : ''}" onclick="navigateTo('__graph__')">
+        ◉ Graph View
+      </div>
+    </div>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section">
+      <div class="sidebar-heading">By Tag</div>
+  `;
+
+  sortedTags.forEach(tag => {
+    html += `<div class="sidebar-item" style="cursor:default;font-family:var(--mono);font-size:11px;font-weight:600;color:var(--tag-text);margin-top:8px;padding-left:16px">${tag}</div>`;
+    tags[tag].sort((a, b) => a.title.localeCompare(b.title)).forEach(p => {
+      html += `<div class="sidebar-item ${currentPage === p.id ? 'active' : ''}" onclick="navigateTo('${p.id}')" style="padding-left:28px;font-size:12px">${p.title}</div>`;
+    });
+  });
+
+  html += '</div>';
+  document.getElementById('sidebar').innerHTML = html;
+}
+
+function renderIndex() {
+  const pages = getPages();
+  const totalLinks = pages.reduce((sum, p) => sum + extractWikiLinks(p.content).length, 0);
+
+  let html = `
+    <div class="page-header">
+      <div class="page-title">Knowledge Base</div>
+      <div class="page-meta">All pages in the CoT Wiki</div>
+    </div>
+    <div class="stats-row">
+      <div class="stat-box">
+        <div class="stat-value">${pages.length}</div>
+        <div class="stat-label">Pages</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-value">${totalLinks}</div>
+        <div class="stat-label">Links</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-value">${new Set(pages.flatMap(p => p.tags || [])).size}</div>
+        <div class="stat-label">Tags</div>
+      </div>
+    </div>
+    <div class="index-grid">
+  `;
+
+  pages.sort((a, b) => a.title.localeCompare(b.title)).forEach(p => {
+    const backlinks = getBacklinks(p.title);
+    const outlinks = extractWikiLinks(p.content);
+    const excerpt = p.content.replace(/\[\[([^\]]+)\]\]/g, '$1').replace(/[#*`<>]/g, '').substring(0, 140);
+
+    html += `
+      <div class="index-card" onclick="navigateTo('${p.id}')">
+        <div class="index-card-title">${p.title}</div>
+        <div class="index-card-excerpt">${excerpt}...</div>
+        <div class="index-card-meta">
+          ${(p.tags || []).map(t => `<span class="tag">${t}</span>`).join('')}
+          <span style="margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--text-muted)">←${backlinks.length} →${outlinks.length}</span>
+        </div>
+      </div>
+    `;
+  });
+
+  html += '</div>';
+  document.getElementById('mainContent').innerHTML = html;
+
+  // Right panel — recent updates
+  const sorted = [...pages].sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+  let rightHtml = `<div class="toc-heading">Recent Updates</div>`;
+  sorted.slice(0, 10).forEach(p => {
+    rightHtml += `<div class="toc-item" onclick="navigateTo('${p.id}')" style="display:flex;justify-content:space-between">
+      <span>${p.title}</span>
+      <span style="color:var(--text-muted);font-family:var(--mono);font-size:10px">${p.updated || ''}</span>
+    </div>`;
+  });
+  document.getElementById('rightPanel').innerHTML = rightHtml;
+}
+
+function renderPage(pageId) {
+  const page = getPage(pageId);
+  if (!page) {
+    // Create stub for broken link
+    document.getElementById('mainContent').innerHTML = `
+      <div class="page-header">
+        <div class="page-title">${pageId.replace(/-/g, ' ')}</div>
+        <div class="page-meta">This page doesn't exist yet</div>
+      </div>
+      <p style="color:var(--text-dim)">This page hasn't been created yet. Click the button below to create it.</p>
+      <button class="btn btn-accent" onclick="openEditor(null, '${pageId}')" style="margin-top:16px">Create Page</button>
+    `;
+    document.getElementById('rightPanel').innerHTML = '';
+    return;
+  }
+
+  const backlinks = getBacklinks(page.title);
+  const outlinks = extractWikiLinks(page.content);
+  const headings = extractHeadings(page.content);
+
+  let html = `
+    <div class="page-header">
+      <div class="page-title">${page.title}</div>
+      <div class="page-meta">
+        <span>Updated ${page.updated || 'unknown'}</span>
+        <span>←${backlinks.length} backlinks</span>
+        <span>→${outlinks.length} outlinks</span>
+        <button class="btn" onclick="openEditor('${page.id}')" style="margin-left:auto">Edit</button>
+      </div>
+      <div class="page-tags">
+        ${(page.tags || []).map(t => `<span class="tag" onclick="filterByTag('${t}')">${t}</span>`).join('')}
+      </div>
+    </div>
+    <div class="page-body">
+      ${renderMarkdown(page.content)}
+    </div>
+  `;
+
+  // Backlinks section
+  if (backlinks.length > 0) {
+    html += `
+      <div class="backlinks-section">
+        <div class="backlinks-heading">Backlinks (${backlinks.length})</div>
+    `;
+    backlinks.forEach(bl => {
+      const excerpt = bl.excerpt.replace(new RegExp(escapeRegex(page.title), 'gi'), 
+        match => `<span class="highlight">${match}</span>`);
+      html += `
+        <div class="backlink-card" onclick="navigateTo('${bl.id}')">
+          <div class="backlink-title">${bl.title}</div>
+          <div class="backlink-excerpt">${excerpt}</div>
+        </div>
+      `;
+    });
+    html += '</div>';
+  }
+
+  document.getElementById('mainContent').innerHTML = html;
+
+  // Right panel — TOC + outlinks
+  let rightHtml = '';
+  if (headings.length > 0) {
+    rightHtml += `<div class="toc-heading">On This Page</div>`;
+    headings.forEach(h => {
+      rightHtml += `<div class="toc-item ${h.level === 3 ? 'toc-h3' : ''}">${h.text}</div>`;
+    });
+  }
+
+  if (outlinks.length > 0) {
+    rightHtml += `<div class="outlinks-section"><div class="outlinks-heading">Links To</div>`;
+    outlinks.forEach(link => {
+      const target = findPageByTitle(link);
+      const targetId = target ? target.id : slugify(link);
+      rightHtml += `<div class="outlink-item" onclick="navigateTo('${targetId}')">${link}</div>`;
+    });
+    rightHtml += '</div>';
+  }
+
+  document.getElementById('rightPanel').innerHTML = rightHtml;
+}
+
+// ============================================
+// GRAPH VIEW (Canvas)
+// ============================================
+
+function renderGraph() {
+  document.getElementById('mainContent').innerHTML = `
+    <div class="page-header">
+      <div class="page-title">Graph View</div>
+      <div class="page-meta">Knowledge graph of all pages and their connections</div>
+    </div>
+    <div class="graph-container">
+      <canvas id="graphCanvas"></canvas>
+    </div>
+  `;
+  document.getElementById('rightPanel').innerHTML = `
+    <div class="toc-heading">Graph Legend</div>
+    <div style="font-size:12px;color:var(--text-dim);line-height:2">
+      <div><span style="color:var(--accent)">●</span> Core components</div>
+      <div><span style="color:#44aacc">●</span> FP Theory</div>
+      <div><span style="color:#88cc44">●</span> Languages & Tools</div>
+      <div><span style="color:#cc88ff">●</span> Product</div>
+      <div><span style="color:#ccaa44">●</span> UI & Design</div>
+      <div style="margin-top:8px;color:var(--text-muted);font-size:11px">Click a node to navigate</div>
+    </div>
+  `;
+
+  setTimeout(drawGraph, 50);
+}
+
+function drawGraph() {
+  const canvas = document.getElementById('graphCanvas');
+  if (!canvas) return;
+  const container = canvas.parentElement;
+  canvas.width = container.clientWidth * 2;
+  canvas.height = container.clientHeight * 2;
+  canvas.style.width = container.clientWidth + 'px';
+  canvas.style.height = container.clientHeight + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2, 2);
+
+  const W = container.clientWidth;
+  const H = container.clientHeight;
+
+  const pages = getPages();
+  const tagColors = {
+    core: '#ff6600',
+    fp: '#44aacc',
+    theory: '#44aacc',
+    language: '#88cc44',
+    tools: '#88cc44',
+    product: '#cc88ff',
+    company: '#cc88ff',
+    data: '#cc88ff',
+    deployment: '#88cc44',
+    ui: '#ccaa44',
+    design: '#ccaa44',
+    visualization: '#ccaa44',
+    verification: '#cc88ff',
+    agents: '#ff6600',
+    prompts: '#ff6600',
+    skills: '#ff6600',
+    architecture: '#ff6600',
+  };
+
+  // Build nodes
+  const nodes = pages.map((p, i) => {
+    const angle = (i / pages.length) * Math.PI * 2;
+    const r = Math.min(W, H) * 0.32;
+    const color = tagColors[(p.tags || [])[0]] || '#666';
+    const backlinks = getBacklinks(p.title).length;
+    const outlinks = extractWikiLinks(p.content).length;
+    const size = Math.max(4, Math.min(14, 4 + (backlinks + outlinks) * 0.8));
+    return {
+      id: p.id,
+      title: p.title,
+      x: W / 2 + Math.cos(angle) * r + (Math.random() - 0.5) * 60,
+      y: H / 2 + Math.sin(angle) * r + (Math.random() - 0.5) * 60,
+      color,
+      size,
+      vx: 0,
+      vy: 0,
+    };
+  });
+
+  // Build edges
+  const edges = [];
+  pages.forEach(p => {
+    const links = extractWikiLinks(p.content);
+    links.forEach(link => {
+      const target = findPageByTitle(link);
+      if (target) {
+        const sourceNode = nodes.find(n => n.id === p.id);
+        const targetNode = nodes.find(n => n.id === target.id);
+        if (sourceNode && targetNode) {
+          edges.push({ source: sourceNode, target: targetNode });
+        }
+      }
+    });
+  });
+
+  // Simple force simulation
+  function simulate() {
+    const k = 0.01;
+    const repulsion = 3000;
+    const damping = 0.85;
+
+    // Repulsion between all nodes
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const dx = nodes[j].x - nodes[i].x;
+        const dy = nodes[j].y - nodes[i].y;
+        const dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
+        const force = repulsion / (dist * dist);
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+        nodes[i].vx -= fx;
+        nodes[i].vy -= fy;
+        nodes[j].vx += fx;
+        nodes[j].vy += fy;
+      }
+    }
+
+    // Attraction along edges
+    edges.forEach(e => {
+      const dx = e.target.x - e.source.x;
+      const dy = e.target.y - e.source.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const force = (dist - 100) * k;
+      const fx = (dx / dist) * force;
+      const fy = (dy / dist) * force;
+      e.source.vx += fx;
+      e.source.vy += fy;
+      e.target.vx -= fx;
+      e.target.vy -= fy;
+    });
+
+    // Center gravity
+    nodes.forEach(n => {
+      n.vx += (W / 2 - n.x) * 0.001;
+      n.vy += (H / 2 - n.y) * 0.001;
+      n.vx *= damping;
+      n.vy *= damping;
+      n.x += n.vx;
+      n.y += n.vy;
+      n.x = Math.max(40, Math.min(W - 40, n.x));
+      n.y = Math.max(40, Math.min(H - 40, n.y));
+    });
+  }
+
+  let hovered = null;
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Edges
+    edges.forEach(e => {
+      const isHighlight = hovered && (e.source.id === hovered.id || e.target.id === hovered.id);
+      ctx.beginPath();
+      ctx.moveTo(e.source.x, e.source.y);
+      ctx.lineTo(e.target.x, e.target.y);
+      ctx.strokeStyle = isHighlight ? 'rgba(255,102,0,0.5)' : 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = isHighlight ? 1.5 : 0.5;
+      ctx.stroke();
+    });
+
+    // Nodes
+    nodes.forEach(n => {
+      const isHov = hovered && hovered.id === n.id;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, isHov ? n.size + 3 : n.size, 0, Math.PI * 2);
+      ctx.fillStyle = n.color;
+      if (isHov) {
+        ctx.shadowColor = n.color;
+        ctx.shadowBlur = 12;
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Label
+      ctx.font = `${isHov ? '12' : '10'}px JetBrains Mono`;
+      ctx.fillStyle = isHov ? '#fff' : 'rgba(232,228,222,0.6)';
+      ctx.textAlign = 'center';
+      ctx.fillText(n.title, n.x, n.y + n.size + 14);
+    });
+  }
+
+  // Run simulation
+  let frame = 0;
+  function tick() {
+    if (frame < 200) {
+      simulate();
+      frame++;
+    }
+    draw();
+    requestAnimationFrame(tick);
+  }
+  tick();
+
+  // Mouse interaction
+  canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    hovered = null;
+    for (const n of nodes) {
+      const dx = mx - n.x;
+      const dy = my - n.y;
+      if (dx * dx + dy * dy < (n.size + 8) * (n.size + 8)) {
+        hovered = n;
+        canvas.style.cursor = 'pointer';
+        break;
+      }
+    }
+    if (!hovered) canvas.style.cursor = 'default';
+  });
+
+  canvas.addEventListener('click', () => {
+    if (hovered) navigateTo(hovered.id);
+  });
+}
+
+// ============================================
+// EDITOR
+// ============================================
+
+let editingPageId = null;
+
+function openEditor(pageId, stubTitle) {
+  editingPageId = pageId || null;
+  const modal = document.getElementById('editorModal');
+  const titleInput = document.getElementById('editorPageTitle');
+  const tagsInput = document.getElementById('editorPageTags');
+  const contentInput = document.getElementById('editorPageContent');
+  const deleteBtn = document.getElementById('editorDeleteBtn');
+  const editorTitle = document.getElementById('editorTitle');
+
+  if (pageId) {
+    const page = getPage(pageId);
+    if (page) {
+      editorTitle.textContent = 'Edit Page';
+      titleInput.value = page.title;
+      tagsInput.value = (page.tags || []).join(', ');
+      contentInput.value = page.content;
+      deleteBtn.style.display = 'inline-block';
+    }
+  } else {
+    editorTitle.textContent = 'New Page';
+    titleInput.value = stubTitle ? stubTitle.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '';
+    tagsInput.value = '';
+    contentInput.value = '';
+    deleteBtn.style.display = 'none';
+  }
+
+  modal.classList.add('active');
+  titleInput.focus();
+}
+
+function closeEditor() {
+  document.getElementById('editorModal').classList.remove('active');
+  editingPageId = null;
+}
+
+function savePage() {
+  const title = document.getElementById('editorPageTitle').value.trim();
+  const tags = document.getElementById('editorPageTags').value.split(',').map(t => t.trim()).filter(Boolean);
+  const content = document.getElementById('editorPageContent').value;
+
+  if (!title) return alert('Title is required');
+
+  const pages = getPages();
+  const now = new Date().toISOString().split('T')[0];
+
+  if (editingPageId) {
+    const idx = pages.findIndex(p => p.id === editingPageId);
+    if (idx !== -1) {
+      pages[idx].title = title;
+      pages[idx].tags = tags;
+      pages[idx].content = content;
+      pages[idx].updated = now;
+    }
+  } else {
+    const id = slugify(title);
+    if (pages.find(p => p.id === id)) return alert('A page with this title already exists');
+    pages.push({ id, title, tags, content, updated: now });
+  }
+
+  savePages(pages);
+  closeEditor();
+  navigateTo(editingPageId || slugify(title));
+}
+
+function deletePage() {
+  if (!editingPageId) return;
+  if (!confirm('Delete this page? This cannot be undone.')) return;
+
+  const pages = getPages().filter(p => p.id !== editingPageId);
+  savePages(pages);
+  closeEditor();
+  navigateTo('__index__');
+}
+
+function filterByTag(tag) {
+  // Simple: navigate to index and show filtered
+  navigateTo('__index__');
+  // Could enhance with actual filtering
+}
+
+// ============================================
+// SEARCH
+// ============================================
+
+const searchInput = document.getElementById('searchInput');
+const searchResults = document.getElementById('searchResults');
+
+searchInput.addEventListener('input', () => {
+  const query = searchInput.value.toLowerCase().trim();
+  if (!query) {
+    searchResults.classList.remove('active');
+    return;
+  }
+
+  const pages = getPages();
+  const results = pages.filter(p => 
+    p.title.toLowerCase().includes(query) || 
+    p.content.toLowerCase().includes(query) ||
+    (p.tags || []).some(t => t.toLowerCase().includes(query))
+  ).slice(0, 8);
+
+  if (results.length === 0) {
+    searchResults.innerHTML = '<div class="search-result-item"><div class="search-result-title" style="color:var(--text-muted)">No results</div></div>';
+  } else {
+    searchResults.innerHTML = results.map(p => {
+      const idx = p.content.toLowerCase().indexOf(query);
+      let snippet = '';
+      if (idx !== -1) {
+        const start = Math.max(0, idx - 40);
+        const end = Math.min(p.content.length, idx + query.length + 60);
+        snippet = (start > 0 ? '...' : '') + p.content.substring(start, end).replace(/\[\[|\]\]/g, '') + (end < p.content.length ? '...' : '');
+      }
+      return `<div class="search-result-item" onclick="navigateTo('${p.id}');searchResults.classList.remove('active');searchInput.value=''">
+        <div class="search-result-title">${p.title}</div>
+        ${snippet ? `<div class="search-result-snippet">${snippet}</div>` : ''}
+      </div>`;
+    }).join('');
+  }
+  searchResults.classList.add('active');
+});
+
+searchInput.addEventListener('blur', () => {
+  setTimeout(() => searchResults.classList.remove('active'), 200);
+});
+
+// Ctrl+K shortcut
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    e.preventDefault();
+    searchInput.focus();
+  }
+  if (e.key === 'Escape') {
+    closeEditor();
+    searchResults.classList.remove('active');
+    searchInput.blur();
+  }
+});
+
+// ============================================
+// INIT
+// ============================================
+
+navigateTo('__index__');
+</script>
+</body>
+</html>
